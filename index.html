@@ -147,7 +147,7 @@ dialog::backdrop{background:#000a}
 <main>
   <div id="chartWrap">
    <div id="chartArea">
-    <div id="legend"><div class="lg1">Gold Spot / U.S. Dollar · <span id="lgTf">5</span> · OANDA</div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <span class="ver">app v17</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
+    <div id="legend"><div class="lg1">Gold Spot / U.S. Dollar · <span id="lgTf">5</span> · OANDA</div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <span class="ver">app v18</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
     <canvas id="gridCv"></canvas>
     <div id="chart"></div>
     <button id="fsBtn" aria-label="Full screen chart"></button>
@@ -221,7 +221,7 @@ dialog::backdrop{background:#000a}
       <label>Exit mode<select id="sExit"><option>High win rate</option><option>Standard</option></select></label>
       <label>Spread + slippage (USD)<input id="sSpread" type="number" inputmode="decimal" step="0.05" min="0"></label>
       <label>Chart background<select id="sBg"><option value="tv">TradingView (dark blue)</option><option value="black">Black</option></select></label>
-      <label>Tables on chart<select id="sTables"><option value="1">Show</option><option value="0">Hide</option></select></label>
+      <label>Info box on chart<select id="sTables"><option value="1">Show</option><option value="0">Hide</option></select></label>
       <label>Zones shown per side<input id="sNShow" type="number" inputmode="numeric" min="1" max="5"></label>
     </div>
     <label>Proxy (leave empty if not needed)<input id="sProxy" type="url" placeholder="https://nama.workers.dev"></label>
@@ -232,8 +232,8 @@ dialog::backdrop{background:#000a}
   </form>
 </dialog>
 
-<script src="lightweight-charts.standalone.production.js?v=17"></script>
-<script src="engine.js?v=17"></script>
-<script src="app.js?v=17"></script>
+<script src="lightweight-charts.standalone.production.js?v=18"></script>
+<script src="engine.js?v=18"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>

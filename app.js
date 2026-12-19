@@ -168,8 +168,7 @@ function drawTable(rows, x, y, alignRight, alignBottom) {
 }
 function drawTables(right, plotH) {
   if (!S.tables || !res) return;
-  const I = res.info, T = res.tot, D = res.days, W = res.weeks;
-  const pc = (w, n) => (n ? Math.round(w * 100 / n) + '%' : '-');
+  const I = res.info;
   const up = I.upNow;
   drawTable([
     { cells: [{ t: 'SnR Gold v10.1 | ' + S.mode + ' | zones ' + I.nmA + (I.bOn ? ' + ' + I.nmB : '') + ' | exit: ' + S.exitMode, c: '#FFFFFF' }] },
@@ -177,15 +176,6 @@ function drawTables(right, plotH) {
     { cells: [{ t: I.inZone ? 'IN ZONE: watch for a rejection candle' : 'Waiting for price to reach a zone', c: I.inZone ? TV.yellow : '#B2B5BE' }] },
     { cells: [{ t: 'Open trades: ' + res.trades.length + ' | ' + (I.inSess ? 'in session' : 'out of session (higher risk)'), c: '#FFFFFF' }] },
   ], right - 4, 4, true, false);
-  const rows = [{ cells: ['Malaysia time', 'Signals', 'Trades', 'Win%', 'Net R'].map((t) => ({ t, c: '#D1D4DC' })) }];
-  const nr = (r, n) => ({ t: n ? (r >= 0 ? '+' : '') + r.toFixed(1) : '-', c: n ? (r >= 0 ? TV.lime : TV.red) : '#B2B5BE' });
-  for (let i = D.length - 1; i >= 0; i--) { const d = D[i]; rows.push({ cells: [{ t: (i === D.length - 1 ? 'Today ' : '') + (d.key % 100) + '/' + (Math.floor(d.key / 100) % 100), c: '#B2B5BE' }, { t: String(d.s), c: '#B2B5BE' }, { t: String(d.n), c: '#B2B5BE' }, { t: pc(d.w, d.n), c: '#B2B5BE' }, nr(d.r, d.n)] }); }
-  for (let i = W.length - 1; i >= 0; i--) { const w = W[i]; rows.push({ cells: [{ t: i === W.length - 1 ? 'This week' : 'Week -' + (W.length - 1 - i), c: TV.yellow }, { t: String(w.s), c: TV.yellow }, { t: String(w.n), c: TV.yellow }, { t: pc(w.w, w.n), c: TV.yellow }, nr(w.r, w.n)] }); }
-  rows.push({ cells: [{ t: 'ALL ' + T.n + ' trades | win ' + pc(T.w, T.n) + ' | net ' + (T.r >= 0 ? '+' : '') + T.r.toFixed(1) + 'R | PF ' + (T.gl > 0 ? (T.gw / T.gl).toFixed(2) : '-'), c: TV.orange }] });
-  rows.push({ cells: [{ t: 'BUY ' + pc(T.buyW, T.buyN) + ' (' + T.buyN + ') | SELL ' + pc(T.sellW, T.sellN) + ' (' + T.sellN + ') | ' + I.nmA + ' zone ' + pc(T.aW, T.aN) + (I.bOn ? ' | ' + I.nmB + ' zone ' + pc(T.bW, T.bN) : ''), c: '#B2B5BE' }] });
-  rows.push({ cells: [{ t: 'Risk: ' + ['LOW', 'MED', 'HIGH'].map((k, i) => { const r = T.risk[i]; return k + ' ' + pc(r.w, r.n) + ' (' + r.n + ', ' + (r.r >= 0 ? '+' : '') + r.r.toFixed(1) + 'R)'; }).join(' | '), c: TV.yellow }] });
-  rows.push({ cells: [{ t: 'Win = reached TP1. Net R includes spread. Day/week = Malaysia time.', c: '#787B86' }] });
-  drawTable(rows, right - 4, plotH - 4, true, true);
 }
 function drawIndicator(ts, right, h) {
   const X = (i) => ts.logicalToCoordinate(i);

@@ -150,6 +150,7 @@ aside{background:linear-gradient(180deg,rgba(20,17,11,.55),rgba(6,6,5,.3));borde
 dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(232,181,71,.3)}
 .dlg input,.dlg select{border-color:rgba(232,181,71,.2)!important}
 .toggle input,.chk input{accent-color:#D9A23A!important}
+#infoCard .row{padding:6px 10px;margin-bottom:4px}
 </style>
 </head>
 <body>
@@ -175,7 +176,7 @@ dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(
 <main>
   <div id="chartWrap">
    <div id="chartArea">
-    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <button id="indOpen" aria-label="Indicator settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">app v21</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
+    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <button id="indOpen" aria-label="Indicator settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">app v22</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
     <canvas id="gridCv"></canvas>
     <div id="chart"></div>
     <button id="fsBtn" aria-label="Full screen chart"></button>
@@ -214,6 +215,7 @@ dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(
   </div>
   <div id="wBar" role="separator" aria-label="Drag to resize chart width. Double tap to reset."><span></span></div>
   <aside>
+    <div id="infoCard" class="card"></div>
     <div id="spdCard" class="card">
       <div class="sigHead"><h3 style="margin:0">Momentum meter</h3><span id="spdTag" class="tag" style="background:#333333">-</span></div>
       <svg id="gauge" viewBox="0 0 260 140" width="100%" style="max-width:300px;display:block;margin:6px auto 0" role="img" aria-label="Momentum meter">
@@ -279,7 +281,7 @@ dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(
     <label class="chk">Entry / SL / TP lines<input type="checkbox" id="i_shLines"></label>
     <label class="chk">Trendlines<input type="checkbox" id="i_shTL"></label>
     <label class="chk">S/R bars<input type="checkbox" id="i_shSR"></label>
-    <label class="chk">Info box (top right)<input type="checkbox" id="i_tables"></label>
+    <label class="chk">Info box on chart (also in side panel)<input type="checkbox" id="i_tables"></label>
     <div class="btns">
       <button type="button" class="btn" id="indDefaults">Defaults</button>
       <button type="button" class="btn" id="indCancel">Cancel</button>
@@ -288,8 +290,8 @@ dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(
   </form>
 </dialog>
 
-<script src="lightweight-charts.standalone.production.js?v=21"></script>
-<script src="engine.js?v=21"></script>
-<script src="app.js?v=21"></script>
+<script src="lightweight-charts.standalone.production.js?v=22"></script>
+<script src="engine.js?v=22"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>

@@ -11,10 +11,11 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0, sideW: 0, bg: 'tv', tables: true, src: 'oanda', tlNum: 3, tlExt: 30, shZones: true, shSR: true, shTL: true, shLines: true }, store.get('snr.settings', {}));
+let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0, sideW: 0, bg: 'tv', tables: false, src: 'oanda', tlNum: 3, tlExt: 30, shZones: true, shSR: true, shTL: true, shLines: true }, store.get('snr.settings', {}));
 let token = store.get('snr.token', '');
 let demo = false;
 const save = () => store.set('snr.settings', S);
+if (!S.v22) { S.tables = false; S.v22 = 1; save(); } // info box moved to the side panel
 
 // ---------- state ----------
 let allBars = [];   // live chart TF data, incl. forming bar
@@ -173,7 +174,7 @@ function drawTables(right, plotH) {
   drawTable([
     { cells: [{ t: 'SnR Gold v10.1 | ' + S.mode + ' | zones ' + I.nmA + (I.bOn ? ' + ' + I.nmB : '') + ' | exit: ' + S.exitMode, c: '#FFFFFF' }] },
     { cells: [{ t: up ? 'Trend: up (above EMA50). BUY = lower risk' : 'Trend: down (below EMA50). SELL = lower risk', c: up ? TV.lime : TV.red }] },
-    { cells: [{ t: I.inZone ? 'IN ZONE: watch for a rejection candle' : 'Waiting for price to reach a zone', c: I.inZone ? TV.yellow : '#B2B5BE' }] },
+    { cells: [{ t: I.inZone ? 'IN ZONE · wait for rejection' : 'Not in a zone', c: I.inZone ? TV.yellow : '#B2B5BE' }] },
     { cells: [{ t: 'Open trades: ' + res.trades.length + ' | ' + (I.inSess ? 'in session' : 'out of session (higher risk)'), c: '#FFFFFF' }] },
   ], right - 4, 4, true, false);
 }
@@ -972,6 +973,13 @@ const rr = (r, n) => (n ? `<span class="${r >= 0 ? 'pos' : 'neg'}">${r >= 0 ? '+
 
 function renderPanel() {
   const I = res.info;
+  $('infoCard').innerHTML = `<div class="sigHead"><h3 style="margin:0">SnR Gold v10.1</h3><span class="tag" style="background:#3a2f17;color:#f0d79a">${esc(S.mode)}</span></div>
+    <div class="row"><span>Zones</span><span>${esc(I.nmA + (I.bOn ? ' + ' + I.nmB : ''))}</span></div>
+    <div class="row"><span>Exit</span><span>${esc(S.exitMode)}</span></div>
+    <div class="row"><span>Trend</span><span class="${I.upNow ? 'pos' : 'neg'}">${I.upNow ? 'Up · BUY lower risk' : 'Down · SELL lower risk'}</span></div>
+    <div class="row"><span>Zone</span><span style="color:${I.inZone ? '#FFEB3B' : 'var(--mute)'}">${I.inZone ? 'IN ZONE · wait for rejection' : 'Not in a zone'}</span></div>
+    <div class="row"><span>Session</span><span>${I.inSess ? 'In session' : 'Out of session (higher risk)'}</span></div>
+    <div class="row"><span>Open trades</span><span>${res.trades.length} / ${esc(S.maxOpen)}</span></div>`;
   $('zLegend').textContent = 'Zones ' + I.nmA + (I.bOn ? ' + ' + I.nmB : '') + ' · ' + (I.upNow ? 'Uptrend' : 'Downtrend');
   $('zoneNote').textContent = I.inZone ? 'IN ZONE: wait for a rejection candle' : '';
   const L = res.signals[res.signals.length - 1];
@@ -1051,7 +1059,7 @@ $('mode').value = S.mode;
 $('mode').addEventListener('change', (e) => { S.mode = e.target.value; save(); loadAll(); });
 for (const ev of ['pointerdown', 'pointerup', 'touchstart', 'mousedown']) $('indOpen').addEventListener(ev, (e) => e.stopPropagation());
 
-const IND_DEF = { mode: 'Scalping', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, tables: true, tlNum: 3, tlExt: 30, shZones: true, shSR: true, shTL: true, shLines: true };
+const IND_DEF = { mode: 'Scalping', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, tables: false, tlNum: 3, tlExt: 30, shZones: true, shSR: true, shTL: true, shLines: true };
 function fillInd() {
   $('iMode').value = S.mode; $('iTlNum').value = S.tlNum; $('iTlExt').value = S.tlExt;
   for (const k of ['shZones', 'shSR', 'shTL', 'shLines']) $('i_' + k).checked = !!S[k];

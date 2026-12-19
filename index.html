@@ -41,6 +41,14 @@ main{flex:1;display:flex;min-height:0}
 .sw{width:32px;height:32px;border-radius:50%;border:2px solid transparent;padding:0}
 .sw.on{border-color:#fff}
 .sep{width:1px;height:30px;background:var(--line)}
+#ring{position:absolute;z-index:6;width:250px;height:250px;border-radius:50%;background:rgba(40,46,60,.96);box-shadow:0 10px 40px #000a;display:none;transform:translate(-50%,-50%)}
+#ring::after{content:'';position:absolute;left:50%;top:50%;width:104px;height:104px;margin:-52px;border-radius:50%;background:rgba(14,19,32,.0);box-shadow:inset 0 0 0 1px #3a4458}
+#ring.open{display:block;animation:pop .15s ease-out}
+@keyframes pop{from{transform:translate(-50%,-50%) scale(.6);opacity:0}}
+#ring button{position:absolute;width:48px;height:48px;margin:-24px;border-radius:50%;border:0;background:transparent;color:#e7eaf0;font-weight:700;font-size:15px;display:grid;place-items:center}
+#ring button.on{color:#6f9cff}
+#ring button:active{background:#2d5bd7}
+#ring .x{left:50%;top:50%;color:#9aa4b6;font-size:13px;font-weight:600;width:64px;height:64px;margin:-32px}
 #toolHint{font-size:13px;color:var(--amb);flex-basis:100%}
 #toolHint:empty{display:none}
 #chart{position:absolute;inset:0}
@@ -112,9 +120,10 @@ dialog::backdrop{background:#000a}
 <main>
   <div id="chartWrap">
    <div id="chartArea">
-    <div id="legend"><span>SnR Gold v10.1 · app v6</span><span class="ema">EMA50</span><span id="zLegend"></span><span id="zoneNote"></span></div>
+    <div id="legend"><span>SnR Gold v10.1 · app v7</span><span class="ema">EMA50</span><span id="zLegend"></span><span id="zoneNote"></span></div>
     <div id="chart"></div>
     <canvas id="overlay"></canvas>
+    <div id="ring" role="menu" aria-label="Quick menu"></div>
    </div>
    <div id="tools" role="toolbar" aria-label="Drawing tools">
     <button class="tool on" data-tool="" aria-label="Cursor"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 3l14 8-6 2-2 6z"/></svg><span class="lbl">Cursor</span></button>
@@ -181,8 +190,8 @@ dialog::backdrop{background:#000a}
   </form>
 </dialog>
 
-<script src="lightweight-charts.standalone.production.js?v=6"></script>
-<script src="engine.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="lightweight-charts.standalone.production.js?v=7"></script>
+<script src="engine.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

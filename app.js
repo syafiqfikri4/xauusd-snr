@@ -291,6 +291,63 @@ window.addEventListener('pointerup', endDrag);
 window.addEventListener('pointercancel', endDrag);
 document.addEventListener('touchmove', (e) => { if (drag && e.cancelable) e.preventDefault(); }, { passive: false });
 
+// ---------- quick ring menu (tap the chart, like MT5) ----------
+const ICON = {
+  h: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18"/><circle cx="12" cy="12" r="2"/></svg>',
+  t: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19L20 5"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="5" r="2"/></svg>',
+  r: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="7" width="16" height="10" rx="1"/></svg>',
+  m: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18"/><path d="M8 7l4-4 4 4"/><path d="M8 17l4 4 4-4"/></svg>',
+  p: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg>',
+  e: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4l5 5-10 10H6l-3-3z"/><path d="M11 19h10"/></svg>',
+};
+const RING = [
+  ...['M1', 'M5', 'M15', 'H1', 'H4'].map((tf) => ({ tf, label: tf, aria: 'Timeframe ' + tf })),
+  { tool: 'e', label: ICON.e, aria: 'Erase' }, { tool: 'p', label: ICON.p, aria: 'Pencil' }, { tool: 'm', label: ICON.m, aria: 'Measure pips' },
+  { tool: 'r', label: ICON.r, aria: 'Rectangle' }, { tool: 't', label: ICON.t, aria: 'Trend line' }, { tool: 'h', label: ICON.h, aria: 'Horizontal line here' },
+];
+let ringAt = null;
+function openRing(x, y) {
+  const el = $('ring'), area = $('chartArea').getBoundingClientRect();
+  ringAt = { x, y, p: cs.coordinateToPrice(y) };
+  const cx = Math.max(125, Math.min(area.width - 125, x)), cy = Math.max(125, Math.min(area.height - 125, y));
+  el.style.left = cx + 'px'; el.style.top = cy + 'px';
+  // TFs on the top arc (left to right), tools on the bottom arc (right to left)
+  const n = RING.length, R0 = 88;
+  el.innerHTML = RING.map((it, i) => {
+    const a = Math.PI - (i + 0.5) * (2 * Math.PI / n); // start at left, go clockwise over the top
+    const bx = 125 + R0 * Math.cos(a), by = 125 - R0 * Math.sin(a);
+    const on = it.tf ? it.tf === S.tf : false;
+    return `<button role="menuitem" data-i="${i}" class="${on ? 'on' : ''}" style="left:${bx.toFixed(1)}px;top:${by.toFixed(1)}px" aria-label="${it.aria}">${it.label}</button>`;
+  }).join('') + '<button class="x" data-close="1" aria-label="Close menu">' + (ringAt.p != null ? ringAt.p.toFixed(2) : 'Close') + '</button>';
+  el.classList.add('open');
+}
+function closeRing() { $('ring').classList.remove('open'); ringAt = null; }
+$('ring').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  e.stopPropagation();
+  const it = RING[+b.dataset.i], at = ringAt;
+  closeRing();
+  if (!it) return;
+  if (it.tf) { if (it.tf !== S.tf) { S.tf = it.tf; save(); markTf(); loadAll(); } return; }
+  if (it.tool === 'h' && at && at.p != null) { shapes.push({ type: 'h', p1: at.p, col: color }); saveShapes(); draw(); return; }
+  setTool(it.tool);
+});
+for (const ev of ['pointerdown', 'touchstart', 'mousedown']) $('ring').addEventListener(ev, (e) => e.stopPropagation());
+let tapStart = null;
+$('chartArea').addEventListener('pointerdown', (e) => {
+  if ($('ring').contains(e.target)) return;
+  tapStart = { x: e.clientX, y: e.clientY, t: Date.now(), wasOpen: !!ringAt, blocked: !!drag || !!tool };
+}, { capture: true });
+$('chartArea').addEventListener('pointerup', (e) => {
+  const s = tapStart; tapStart = null;
+  if (!s || s.blocked || $('ring').contains(e.target)) return;
+  if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8 || Date.now() - s.t > 400) { if (s.wasOpen) closeRing(); return; }
+  if (s.wasOpen) { closeRing(); return; }
+  const r = $('chartArea').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (x > chart.timeScale().width() || hitShape(x, y)) return;
+  openRing(x, y);
+}, { capture: true });
+
 // ---------- data ----------
 function msg(t) { const m = $('msg'); m.textContent = t || ''; m.style.display = t ? 'block' : 'none'; }
 function status(txt, col) { $('statusTxt').textContent = txt; $('dot').style.background = col; }

@@ -126,12 +126,36 @@ dialog::backdrop{background:#000a}
   #price{font-size:22px}
   .tfs{order:5;width:100%}.tfs button{flex:1}
 }
+
+/* ---- gold theme (app chrome only; chart keeps TradingView colours) ---- */
+:root{--gold:#E8B547;--gold2:#B8862B;--goldT:rgba(232,181,71,.16);--acc:#D9A23A}
+html,body{background:#050505}
+body{background:radial-gradient(1200px 500px at 8% -10%,rgba(232,181,71,.16),transparent 60%),radial-gradient(900px 600px at 105% 110%,rgba(232,181,71,.10),transparent 60%),linear-gradient(180deg,#0b0a08,#050505 40%,#070604)}
+header{background:linear-gradient(180deg,rgba(32,26,14,.85),rgba(10,9,7,.6));border-bottom:1px solid rgba(232,181,71,.22);box-shadow:0 1px 0 rgba(232,181,71,.06),0 8px 24px rgba(0,0,0,.35)}
+.sym{display:flex;align-items:center;gap:10px}
+.coin{width:38px;height:38px;border-radius:50%;flex:none;background:radial-gradient(circle at 35% 30%,#fff3c4,#f2c14e 35%,#b8862b 75%,#7a5512);box-shadow:0 0 0 2px rgba(0,0,0,.4),0 0 18px rgba(232,181,71,.45);display:grid;place-items:center;color:#5a3d08;font:800 13px/1 -apple-system,system-ui,sans-serif;letter-spacing:-.5px}
+.sym b{background:linear-gradient(90deg,#fff1c1,#E8B547 55%,#c8912e);-webkit-background-clip:text;background-clip:text;color:transparent}
+#price{text-shadow:0 0 18px rgba(232,181,71,.18)}
+.tfs button,.pill,.iconbtn{border-color:rgba(232,181,71,.22)!important;background:rgba(255,255,255,.025)}
+select.pill{background:rgba(255,255,255,.04)}
+.tfs button.on,.tool.on,.btn.pri{background:linear-gradient(180deg,#f3c862,#c8912e)!important;border-color:#e8b547!important;color:#1b1204!important;box-shadow:0 0 14px rgba(232,181,71,.35)}
+#chartArea{box-shadow:inset 0 0 0 1px rgba(232,181,71,.10)}
+#sizeBar,#wBar{background:linear-gradient(180deg,#0f0d09,#080706)}
+#sizeBar span,#wBar span{background:linear-gradient(90deg,#8a6a2a,#e8b547,#8a6a2a)}
+#tools{background:linear-gradient(180deg,rgba(24,20,12,.9),rgba(8,7,5,.95));border-top:1px solid rgba(232,181,71,.2)}
+.tool{background:linear-gradient(180deg,#1a1814,#111) ;border-color:rgba(232,181,71,.18)}
+aside{background:linear-gradient(180deg,rgba(20,17,11,.55),rgba(6,6,5,.3));border-left-color:rgba(232,181,71,.18)!important}
+.card{background:linear-gradient(160deg,rgba(38,32,20,.9),rgba(16,15,13,.92) 55%,rgba(12,12,12,.95));border:1px solid rgba(232,181,71,.16);box-shadow:0 6px 22px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,230,170,.06)}
+.card h3{color:#f0d79a}
+dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(232,181,71,.3)}
+.dlg input,.dlg select{border-color:rgba(232,181,71,.2)!important}
+.toggle input,.chk input{accent-color:#D9A23A!important}
 </style>
 </head>
 <body>
 <div id="banner" role="status" aria-live="polite"></div>
 <header>
-  <div class="sym"><span>Gold / US Dollar</span><b>XAUUSD</b></div>
+  <div class="sym"><div class="coin" aria-hidden="true">Au</div><div><span>Gold / US Dollar</span><b>XAUUSD</b></div></div>
   <div><span id="price" class="mono">-</span> <span id="chg"></span> <span id="spdMini" style="font-size:13px;font-weight:600"></span></div>
   <div class="tfs" id="tfs">
     <button data-tf="M1">M1</button><button data-tf="M5">M5</button><button data-tf="M15">M15</button><button data-tf="H1">H1</button><button data-tf="H4">H4</button>
@@ -151,7 +175,7 @@ dialog::backdrop{background:#000a}
 <main>
   <div id="chartWrap">
    <div id="chartArea">
-    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <button id="indOpen" aria-label="Indicator settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">app v20</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
+    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <button id="indOpen" aria-label="Indicator settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">app v21</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
     <canvas id="gridCv"></canvas>
     <div id="chart"></div>
     <button id="fsBtn" aria-label="Full screen chart"></button>
@@ -264,8 +288,8 @@ dialog::backdrop{background:#000a}
   </form>
 </dialog>
 
-<script src="lightweight-charts.standalone.production.js?v=20"></script>
-<script src="engine.js?v=20"></script>
-<script src="app.js?v=20"></script>
+<script src="lightweight-charts.standalone.production.js?v=21"></script>
+<script src="engine.js?v=21"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>

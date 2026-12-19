@@ -11,7 +11,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles' }, store.get('snr.settings', {}));
+let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0 }, store.get('snr.settings', {}));
 let token = store.get('snr.token', '');
 let demo = false;
 const save = () => store.set('snr.settings', S);
@@ -31,8 +31,8 @@ let pollTimer = null, htfTimer = null, busy = false, errCount = 0;
 const LWC = window.LightweightCharts;
 const chart = LWC.createChart($('chart'), {
   autoSize: true,
-  layout: { background: { type: 'solid', color: '#000000' }, textColor: '#9e9e9e', fontSize: 12, attributionLogo: false },
-  grid: { vertLines: { color: '#141414' }, horzLines: { color: '#141414' } },
+  layout: { background: { type: 'solid', color: 'rgba(0,0,0,0)' }, textColor: '#9e9e9e', fontSize: 12, attributionLogo: false },
+  grid: { vertLines: { visible: false }, horzLines: { visible: false } },
   rightPriceScale: { borderColor: '#262626' },
   timeScale: { borderColor: '#262626', timeVisible: true, secondsVisible: false, rightOffset: 30 },
   crosshair: { mode: 0 },
@@ -76,7 +76,38 @@ function sizeCanvas() {
   cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
   cv.style.width = r.width + 'px'; cv.style.height = r.height + 'px';
   ctx.setTransform(d, 0, 0, d, 0, 0);
+  gcv.width = cv.width; gcv.height = cv.height; gcv.style.width = cv.style.width; gcv.style.height = cv.style.height;
+  gctx.setTransform(d, 0, 0, d, 0, 0);
   draw();
+}
+// ---------- grid (own, finer than the library grid) ----------
+const gcv = $('gridCv'), gctx = gcv.getContext('2d');
+const GRID = { fine: { px: 34, a: 0.07, name: 'Fine' }, normal: { px: 70, a: 0.09, name: 'Normal' }, off: { px: 0, a: 0, name: 'Off' } };
+function niceStep(raw) {
+  const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+}
+function drawGrid() {
+  const w = gcv.clientWidth, h = gcv.clientHeight, g = GRID[S.grid] || GRID.fine;
+  gctx.clearRect(0, 0, w, h);
+  if (!g.px || !bars.length) return;
+  const ts = chart.timeScale(), right = ts.width(), plotH = h - ts.height();
+  const pTop = cs.coordinateToPrice(0), pBot = cs.coordinateToPrice(plotH);
+  if (pTop == null || pBot == null || pTop <= pBot) return;
+  gctx.strokeStyle = 'rgba(255,255,255,' + g.a + ')'; gctx.lineWidth = 1; gctx.beginPath();
+  const step = niceStep((pTop - pBot) * g.px / plotH);
+  for (let p = Math.ceil(pBot / step) * step; p <= pTop; p += step) {
+    const y = Math.round(cs.priceToCoordinate(p)) + 0.5; gctx.moveTo(0, y); gctx.lineTo(right, y);
+  }
+  const lr = ts.getVisibleLogicalRange(), sp = ts.options().barSpacing;
+  if (lr && sp > 0) {
+    const k = [1, 2, 3, 5, 6, 10, 12, 15, 20, 30, 48, 60, 96, 120, 240, 480].find((n) => n * sp >= g.px * 1.6) || 480;
+    for (let i = Math.ceil(lr.from / k) * k; i <= lr.to; i += k) {
+      const x = ts.logicalToCoordinate(i); if (x == null) continue;
+      const X = Math.round(x) + 0.5; gctx.moveTo(X, 0); gctx.lineTo(X, plotH);
+    }
+  }
+  gctx.stroke();
 }
 function barTimeAtOrAfter(t) {
   let lo = 0, hi = bars.length - 1;
@@ -163,6 +194,7 @@ function drawIndicator(ts, right, h) {
   }
 }
 function draw() {
+  drawGrid();
   const w = cv.clientWidth, h = cv.clientHeight;
   ctx.clearRect(0, 0, w, h);
   if (!bars.length) return;
@@ -184,6 +216,55 @@ function draw() {
 }
 chart.timeScale().subscribeVisibleLogicalRangeChange(() => requestAnimationFrame(draw));
 new ResizeObserver(sizeCanvas).observe($('chartArea'));
+// redraw when the price scale is stretched or moved (the library has no event for that)
+let lastView = '';
+(function watchView() {
+  if (bars.length) {
+    const v = cs.priceToCoordinate(bars[bars.length - 1].c) + '|' + cs.coordinateToPrice(0);
+    if (v !== lastView) { lastView = v; draw(); }
+  }
+  requestAnimationFrame(watchView);
+})();
+// ---------- full screen + chart height ----------
+const FS_IN = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+const FS_OUT = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
+function setFs(on) {
+  document.body.classList.toggle('fs', on);
+  $('fsBtn').innerHTML = on ? FS_OUT : FS_IN;
+  $('fsBtn').setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen chart');
+  const de = document.documentElement, rf = de.requestFullscreen || de.webkitRequestFullscreen;
+  const inFs = document.fullscreenElement || document.webkitFullscreenElement;
+  try {
+    if (on && rf && !inFs) { const p = rf.call(de); if (p && p.catch) p.catch(() => {}); }
+    if (!on && inFs) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  } catch (e) { /* iPhone Safari has no full screen API: the CSS layout still fills the screen */ }
+}
+$('fsBtn').innerHTML = FS_IN;
+$('fsBtn').addEventListener('click', (e) => { e.stopPropagation(); setFs(!document.body.classList.contains('fs')); });
+for (const ev of ['pointerdown', 'pointerup', 'touchstart', 'mousedown']) $('fsBtn').addEventListener(ev, (e) => e.stopPropagation(), { capture: false });
+const onFsChange = () => { if (!(document.fullscreenElement || document.webkitFullscreenElement) && document.body.classList.contains('fs')) setFs(false); };
+document.addEventListener('fullscreenchange', onFsChange); document.addEventListener('webkitfullscreenchange', onFsChange);
+function applyChartH() {
+  const a = $('chartArea');
+  if (S.chartH > 0) { a.style.flex = 'none'; a.style.height = S.chartH + 'px'; } else { a.style.flex = ''; a.style.height = ''; }
+}
+applyChartH();
+(function () {
+  const bar = $('sizeBar'); let y0 = 0, h0 = 0, on = false, lastTap = 0;
+  bar.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); on = true; y0 = e.clientY; h0 = $('chartArea').getBoundingClientRect().height; bar.setPointerCapture(e.pointerId);
+    const now = Date.now(); if (now - lastTap < 350) { S.chartH = 0; save(); applyChartH(); on = false; } lastTap = now;
+  });
+  bar.addEventListener('pointermove', (e) => {
+    if (!on) return;
+    S.chartH = Math.round(Math.max(200, Math.min(window.innerHeight - 60, h0 + e.clientY - y0))); applyChartH();
+  });
+  const end = () => { if (on) { on = false; save(); } };
+  bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
+})();
+function setGridLbl() { $('gridLbl').textContent = 'Grid: ' + (GRID[S.grid] || GRID.fine).name; }
+setGridLbl();
+$('gridBtn').addEventListener('click', () => { const o = ['fine', 'normal', 'off']; S.grid = o[(o.indexOf(S.grid) + 1) % 3]; save(); setGridLbl(); draw(); });
 
 
 // ---------- drawing tools ----------
@@ -422,12 +503,12 @@ $('ring').addEventListener('click', (e) => {
 for (const ev of ['pointerdown', 'touchstart', 'mousedown']) $('ring').addEventListener(ev, (e) => e.stopPropagation());
 let tapStart = null;
 $('chartArea').addEventListener('pointerdown', (e) => {
-  if ($('ring').contains(e.target)) return;
+  if ($('ring').contains(e.target) || e.target.closest('#fsBtn')) return;
   tapStart = { x: e.clientX, y: e.clientY, t: Date.now(), wasOpen: !!ringAt, blocked: !!drag || !!tool };
 }, { capture: true });
 $('chartArea').addEventListener('pointerup', (e) => {
   const s = tapStart; tapStart = null;
-  if (!s || s.blocked || cv.dataset.sel || $('ring').contains(e.target)) return;
+  if (!s || s.blocked || cv.dataset.sel || $('ring').contains(e.target) || e.target.closest('#fsBtn')) return;
   if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8 || Date.now() - s.t > 400) { if (s.wasOpen) closeRing(); return; }
   if (s.wasOpen) { closeRing(); return; }
   const r = $('chartArea').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;

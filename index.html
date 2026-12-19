@@ -59,7 +59,16 @@ main{flex:1;display:flex;min-height:0}
 .rpB:active{background:#3a3a3c}
 #toolHint{font-size:13px;color:var(--amb);flex-basis:100%}
 #toolHint:empty{display:none}
-#chart{position:absolute;inset:0}
+#chart{position:absolute;inset:0;z-index:1}
+#gridCv{position:absolute;inset:0;z-index:0;pointer-events:none}
+#chartArea{background:#000}
+#fsBtn{position:absolute;z-index:4;top:6px;right:78px;width:38px;height:38px;border-radius:8px;border:1px solid #333;background:rgba(20,20,20,.85);color:#c2c2c2;display:grid;place-items:center;padding:0}
+#sizeBar{height:18px;flex:none;display:flex;align-items:center;justify-content:center;cursor:ns-resize;touch-action:none;border-top:1px solid var(--line);background:#0a0a0a}
+#sizeBar span{width:56px;height:5px;border-radius:3px;background:#444}
+body.fs header,body.fs aside,body.fs #tools,body.fs #sizeBar,body.fs #msg{display:none!important}
+body.fs main{flex-direction:row!important;overflow:hidden!important}
+body.fs #chartWrap{flex:1!important;height:auto!important}
+body.fs #chartArea{flex:1!important;height:auto!important}
 #overlay{position:absolute;inset:0;pointer-events:none;z-index:2;touch-action:none}
 #overlay.drawing{pointer-events:auto;cursor:crosshair}
 #legend{position:absolute;left:10px;top:8px;z-index:3;font-size:12px;color:var(--mute);display:flex;gap:10px;flex-wrap:wrap;pointer-events:none}
@@ -132,11 +141,14 @@ dialog::backdrop{background:#000a}
 <main>
   <div id="chartWrap">
    <div id="chartArea">
-    <div id="legend"><span>SnR Gold v10.1 · app v13</span><span class="ema">EMA50</span><span id="zLegend"></span><span id="zoneNote"></span></div>
+    <div id="legend"><span>SnR Gold v10.1 · app v14</span><span class="ema">EMA50</span><span id="zLegend"></span><span id="zoneNote"></span></div>
+    <canvas id="gridCv"></canvas>
     <div id="chart"></div>
+    <button id="fsBtn" aria-label="Full screen chart"></button>
     <canvas id="overlay"></canvas>
     <div id="ring" role="menu" aria-label="Quick menu"></div>
    </div>
+   <div id="sizeBar" role="separator" aria-label="Drag to resize chart. Double tap to reset."><span></span></div>
    <div id="replayBar" hidden>
     <div class="rpPill"><button id="rpSelect" class="rpB on" aria-label="Select bar"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 4v16"/><path d="M20 12H9"/><path d="M13 8l-4 4 4 4"/></svg></button></div>
     <div class="rpPill"><button id="rpPlay" class="rpB" aria-label="Play"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg></button><button id="rpSpeed" class="rpB txt" aria-label="Replay speed">1x</button><button id="rpTf" class="rpB txt" aria-label="Timeframe">5m</button></div>
@@ -160,6 +172,7 @@ dialog::backdrop{background:#000a}
     <button class="sw" data-col="#ff6b6b" style="background:#ff6b6b" aria-label="Red"></button>
     <span class="sep"></span>
     <button class="tool" id="replayBtn" aria-label="Replay"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg><span class="lbl">Replay</span></button>
+    <button class="tool" id="gridBtn" aria-label="Grid size"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16"/></svg><span class="lbl" id="gridLbl">Grid: Fine</span></button>
     <button class="tool" id="undoBtn" aria-label="Undo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span class="lbl">Undo</span></button>
     <button class="tool" id="clearBtn" aria-label="Clear all drawings"><span>Clear all</span></button>
     <span id="toolHint" role="status"></span>
@@ -211,8 +224,8 @@ dialog::backdrop{background:#000a}
   </form>
 </dialog>
 
-<script src="lightweight-charts.standalone.production.js?v=13"></script>
-<script src="engine.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="lightweight-charts.standalone.production.js?v=14"></script>
+<script src="engine.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

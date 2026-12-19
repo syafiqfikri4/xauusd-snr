@@ -176,7 +176,7 @@ dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(
 <main>
   <div id="chartWrap">
    <div id="chartArea">
-    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <button id="indOpen" aria-label="Indicator settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">app v22</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
+    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <button id="indOpen" aria-label="Indicator settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">app v23</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
     <canvas id="gridCv"></canvas>
     <div id="chart"></div>
     <button id="fsBtn" aria-label="Full screen chart"></button>
@@ -269,6 +269,7 @@ dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(
         <label>Max open trades<input id="sMaxOpen" type="number" inputmode="numeric" min="1" max="10"></label>
         <label>Spread + slippage (USD)<input id="sSpread" type="number" inputmode="decimal" step="0.05" min="0"></label>
       <label>Trendlines to show<input id="iTlNum" type="number" inputmode="numeric" min="0" max="10"></label>
+      <label>Trendline looks back (bars)<input id="iTlLook" type="number" inputmode="numeric" min="30" max="900"></label>
       <label>Trendline length past last bar (bars)<input id="iTlExt" type="number" inputmode="numeric" min="0" max="300"></label>
     </div>
     <h3>Lot size</h3>
@@ -290,8 +291,8 @@ dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(
   </form>
 </dialog>
 
-<script src="lightweight-charts.standalone.production.js?v=22"></script>
-<script src="engine.js?v=22"></script>
-<script src="app.js?v=22"></script>
+<script src="lightweight-charts.standalone.production.js?v=23"></script>
+<script src="engine.js?v=23"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>

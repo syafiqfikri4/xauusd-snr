@@ -11,7 +11,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0, sideW: 0, bg: 'tv', tables: false, src: 'oanda', tlNum: 3, tlExt: 30, shZones: true, shSR: true, shTL: true, shLines: true }, store.get('snr.settings', {}));
+let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0, sideW: 0, bg: 'tv', tables: false, src: 'oanda', tlNum: 3, tlExt: 30, tlLook: 300, shZones: true, shSR: true, shTL: true, shLines: true }, store.get('snr.settings', {}));
 let token = store.get('snr.token', '');
 let demo = false;
 const save = () => store.set('snr.settings', S);
@@ -928,7 +928,7 @@ function renderSpeed() {
 function compute(initial) {
   const closed = bars.filter((b) => b.done !== false);
   lastClosedT = closed.length ? closed[closed.length - 1].t : 0;
-  res = SnR.run(closed, S.tf, htf, { mode: S.mode, showRisk: +S.showRisk, acctBal: +S.acctBal, riskPct: +S.riskPct, maxOpen: +S.maxOpen, exitMode: S.exitMode, spreadUsd: +S.spreadUsd, nShow: +S.nShow, tlNum: +S.tlNum, tlExt: +S.tlExt });
+  res = SnR.run(closed, S.tf, htf, { mode: S.mode, showRisk: +S.showRisk, acctBal: +S.acctBal, riskPct: +S.riskPct, maxOpen: +S.maxOpen, exitMode: S.exitMode, spreadUsd: +S.spreadUsd, nShow: +S.nShow, tlNum: +S.tlNum, tlExt: +S.tlExt, tlLook: +S.tlLook || 300 });
   cs.setData(seriesData(bars));
   emaS.setData(closed.map((b, i) => (isNaN(res.ema[i]) ? null : { time: b.t + OFF, value: res.ema[i] })).filter(Boolean));
   const lastSig = res.signals[res.signals.length - 1];
@@ -1059,9 +1059,9 @@ $('mode').value = S.mode;
 $('mode').addEventListener('change', (e) => { S.mode = e.target.value; save(); loadAll(); });
 for (const ev of ['pointerdown', 'pointerup', 'touchstart', 'mousedown']) $('indOpen').addEventListener(ev, (e) => e.stopPropagation());
 
-const IND_DEF = { mode: 'Scalping', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, tables: false, tlNum: 3, tlExt: 30, shZones: true, shSR: true, shTL: true, shLines: true };
+const IND_DEF = { mode: 'Scalping', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, tables: false, tlNum: 3, tlExt: 30, tlLook: 300, shZones: true, shSR: true, shTL: true, shLines: true };
 function fillInd() {
-  $('iMode').value = S.mode; $('iTlNum').value = S.tlNum; $('iTlExt').value = S.tlExt;
+  $('iMode').value = S.mode; $('iTlNum').value = S.tlNum; $('iTlExt').value = S.tlExt; $('iTlLook').value = S.tlLook || 300;
   for (const k of ['shZones', 'shSR', 'shTL', 'shLines']) $('i_' + k).checked = !!S[k];
   $('i_tables').checked = !!S.tables;
 }
@@ -1075,7 +1075,7 @@ function readInd() {
   Object.assign(S, { showRisk: +$('sRisk').value, acctBal: +$('sBal').value || 1000, riskPct: +$('sRiskPct').value || 1,
     maxOpen: Math.max(1, Math.min(10, +$('sMaxOpen').value || 5)), exitMode: $('sExit').value, spreadUsd: +$('sSpread').value || 0,
     nShow: Math.max(1, Math.min(5, +$('sNShow').value || 2)), mode: $('iMode').value,
-    tlNum: Math.max(0, Math.min(10, Math.round(+$('iTlNum').value))), tlExt: Math.max(0, Math.min(300, Math.round(+$('iTlExt').value))),
+    tlNum: Math.max(0, Math.min(10, Math.round(+$('iTlNum').value))), tlExt: Math.max(0, Math.min(300, Math.round(+$('iTlExt').value))), tlLook: Math.max(30, Math.min(900, Math.round(+$('iTlLook').value) || 300)),
     shZones: $('i_shZones').checked, shSR: $('i_shSR').checked, shTL: $('i_shTL').checked, shLines: $('i_shLines').checked, tables: $('i_tables').checked });
   save(); $('mode').value = S.mode;
   if (S.mode !== oldMode) loadAll(); else if (bars.length) { compute(false); draw(); }

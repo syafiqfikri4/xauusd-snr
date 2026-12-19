@@ -49,6 +49,8 @@ main{flex:1;display:flex;min-height:0}
 #ring button.on{color:#6f9cff}
 #ring button:active{background:#2d5bd7}
 #ring .x{left:50%;top:50%;color:#9aa4b6;font-size:13px;font-weight:600;width:64px;height:64px;margin:-32px}
+#replayBar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid #2d5bd7;background:#141c33}
+#replayBar[hidden]{display:none}
 #toolHint{font-size:13px;color:var(--amb);flex-basis:100%}
 #toolHint:empty{display:none}
 #chart{position:absolute;inset:0}
@@ -108,6 +110,9 @@ dialog::backdrop{background:#000a}
   <div class="tfs" id="tfs">
     <button data-tf="M1">M1</button><button data-tf="M5">M5</button><button data-tf="M15">M15</button><button data-tf="H1">H1</button><button data-tf="H4">H4</button>
   </div>
+  <select id="chartType" class="pill" aria-label="Chart type">
+    <option value="candles">Candles</option><option value="hollow">Hollow candles</option><option value="ha">Heikin Ashi</option><option value="bars">Bars (OHLC)</option><option value="line">Line</option><option value="area">Area</option>
+  </select>
   <select id="mode" class="pill" aria-label="Mode">
     <option value="Scalping">Mode: Scalping</option><option value="Intraday">Mode: Intraday</option><option value="Swing">Mode: Swing</option>
   </select>
@@ -120,10 +125,19 @@ dialog::backdrop{background:#000a}
 <main>
   <div id="chartWrap">
    <div id="chartArea">
-    <div id="legend"><span>SnR Gold v10.1 · app v7</span><span class="ema">EMA50</span><span id="zLegend"></span><span id="zoneNote"></span></div>
+    <div id="legend"><span>SnR Gold v10.1 · app v8</span><span class="ema">EMA50</span><span id="zLegend"></span><span id="zoneNote"></span></div>
     <div id="chart"></div>
     <canvas id="overlay"></canvas>
     <div id="ring" role="menu" aria-label="Quick menu"></div>
+   </div>
+   <div id="replayBar" hidden>
+    <button class="tool" id="rpRestart" aria-label="Back to start">⏮</button>
+    <button class="tool" id="rpBack" aria-label="One candle back">◀</button>
+    <button class="tool" id="rpPlay" aria-label="Play" style="min-width:64px;background:#2d5bd7;border-color:#2d5bd7;color:#fff">▶</button>
+    <button class="tool" id="rpNext" aria-label="One candle forward">▶|</button>
+    <button class="tool" id="rpSpeed" aria-label="Speed">2×</button>
+    <span id="rpInfo" class="small"></span>
+    <button class="tool" id="rpExit" style="margin-left:auto">Exit replay</button>
    </div>
    <div id="tools" role="toolbar" aria-label="Drawing tools">
     <button class="tool on" data-tool="" aria-label="Cursor"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 3l14 8-6 2-2 6z"/></svg><span class="lbl">Cursor</span></button>
@@ -139,6 +153,7 @@ dialog::backdrop{background:#000a}
     <button class="sw" data-col="#6f9cff" style="background:#6f9cff" aria-label="Blue"></button>
     <button class="sw" data-col="#ff6b6b" style="background:#ff6b6b" aria-label="Red"></button>
     <span class="sep"></span>
+    <button class="tool" id="replayBtn" aria-label="Replay"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg><span class="lbl">Replay</span></button>
     <button class="tool" id="undoBtn" aria-label="Undo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span class="lbl">Undo</span></button>
     <button class="tool" id="clearBtn" aria-label="Clear all drawings"><span>Clear all</span></button>
     <span id="toolHint" role="status"></span>
@@ -190,8 +205,8 @@ dialog::backdrop{background:#000a}
   </form>
 </dialog>
 
-<script src="lightweight-charts.standalone.production.js?v=7"></script>
-<script src="engine.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="lightweight-charts.standalone.production.js?v=8"></script>
+<script src="engine.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

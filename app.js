@@ -11,13 +11,15 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false }, store.get('snr.settings', {}));
+let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles' }, store.get('snr.settings', {}));
 let token = store.get('snr.token', '');
 let demo = false;
 const save = () => store.set('snr.settings', S);
 
 // ---------- state ----------
-let bars = [];      // chart TF, incl. forming bar (last may be incomplete)
+let allBars = [];   // live chart TF data, incl. forming bar
+let bars = [];      // what the chart shows (all live bars, or bars up to the replay point)
+let replay = null;  // { idx, timer, speed }
 let htf = {};       // TF -> closed bars
 let res = null;
 let lastClosedT = 0;
@@ -36,7 +38,29 @@ const chart = LWC.createChart($('chart'), {
   crosshair: { mode: 0 },
   localization: { priceFormatter: (p) => p.toFixed(2) },
 });
-const cs = chart.addCandlestickSeries({ upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350', priceFormat: { type: 'price', precision: 2, minMove: 0.01 } });
+const PF = { type: 'price', precision: 2, minMove: 0.01 };
+function makeSeries(type) {
+  if (type === 'line') return chart.addLineSeries({ color: '#e7eaf0', lineWidth: 2, priceFormat: PF });
+  if (type === 'area') return chart.addAreaSeries({ lineColor: '#6f9cff', topColor: 'rgba(111,156,255,0.35)', bottomColor: 'rgba(111,156,255,0.02)', lineWidth: 2, priceFormat: PF });
+  if (type === 'bars') return chart.addBarSeries({ upColor: '#26a69a', downColor: '#ef5350', thinBars: false, priceFormat: PF });
+  if (type === 'hollow') return chart.addCandlestickSeries({ upColor: 'rgba(0,0,0,0)', downColor: '#ef5350', borderUpColor: '#26a69a', borderDownColor: '#ef5350', wickUpColor: '#26a69a', wickDownColor: '#ef5350', priceFormat: PF });
+  return chart.addCandlestickSeries({ upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350', priceFormat: PF });
+}
+let cs = makeSeries(S.chartType);
+// display data for the chosen chart type (Heikin Ashi is display only; signals use real prices)
+function seriesData(list) {
+  const ty = S.chartType;
+  if (ty === 'line' || ty === 'area') return list.map((b) => ({ time: b.t + OFF, value: b.c }));
+  if (ty === 'ha') {
+    const out = []; let po = 0, pc = 0;
+    list.forEach((b, i) => {
+      const c = (b.o + b.h + b.l + b.c) / 4, o = i ? (po + pc) / 2 : (b.o + b.c) / 2;
+      out.push({ time: b.t + OFF, open: o, high: Math.max(b.h, o, c), low: Math.min(b.l, o, c), close: c }); po = o; pc = c;
+    });
+    return out;
+  }
+  return list.map((b) => ({ time: b.t + OFF, open: b.o, high: b.h, low: b.l, close: b.c }));
+}
 const emaS = chart.addLineSeries({ color: 'rgba(111,156,255,0.8)', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
 let priceLines = [];
 
@@ -344,9 +368,70 @@ $('chartArea').addEventListener('pointerup', (e) => {
   if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8 || Date.now() - s.t > 400) { if (s.wasOpen) closeRing(); return; }
   if (s.wasOpen) { closeRing(); return; }
   const r = $('chartArea').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (pickReplay) {
+    pickReplay = false; $('toolHint').textContent = '';
+    const lg = chart.timeScale().coordinateToLogical(x);
+    if (lg != null) startReplayAt(Math.round(lg) + 1);
+    return;
+  }
   if (x > chart.timeScale().width() || hitShape(x, y)) return;
   openRing(x, y);
 }, { capture: true });
+
+// ---------- replay (learn by stepping through past candles) ----------
+const SPEEDS = [1, 2, 5, 10];
+function startReplayAt(i) {
+  stopReplay(true);
+  replay = { idx: Math.max(60, Math.min(allBars.length - 1, i)), timer: null, speed: replay ? replay.speed : 2, start: 0 };
+  replay.start = replay.idx;
+  $('replayBar').hidden = false; $('statusTxt').textContent = 'Replay';
+  $('dot').style.background = '#6f9cff';
+  showReplay();
+}
+function showReplay() {
+  bars = allBars.slice(0, replay.idx).map((b) => Object.assign({}, b, { done: true }));
+  compute(true);
+  $('rpInfo').textContent = tMy(bars[bars.length - 1].t) + '  ·  ' + (allBars.length - replay.idx) + ' bars left';
+  $('rpPlay').innerHTML = replay.timer ? '❚❚' : '▶';
+  $('rpPlay').setAttribute('aria-label', replay.timer ? 'Pause' : 'Play');
+}
+function stepReplay(n) {
+  if (!replay) return;
+  replay.idx = Math.max(60, Math.min(allBars.length, replay.idx + n));
+  if (replay.idx >= allBars.length) pauseReplay();
+  showReplay();
+  if (replay.timer) chart.timeScale().scrollToRealTime();
+}
+function pauseReplay() { if (replay && replay.timer) { clearInterval(replay.timer); replay.timer = null; } }
+function playReplay() {
+  if (!replay) return;
+  if (replay.timer) { pauseReplay(); showReplay(); return; }
+  if (replay.idx >= allBars.length) replay.idx = replay.start;
+  replay.timer = setInterval(() => stepReplay(1), 1000 / replay.speed);
+  showReplay();
+}
+function stopReplay(silent) {
+  pauseReplay();
+  const was = !!replay; replay = null;
+  $('replayBar').hidden = true;
+  if (!silent && was) { bars = allBars; compute(true); chart.timeScale().scrollToRealTime(); status('Live · ' + (demo ? 'sample data' : 'OANDA ' + (S.env === 'live' ? 'live' : 'demo')), demo ? '#f5b041' : '#4cc9b0'); }
+}
+let pickReplay = false;
+$('replayBtn').addEventListener('click', () => {
+  if (replay) { stopReplay(); return; }
+  pickReplay = true; setTool('');
+  $('toolHint').textContent = 'Tap the chart where the replay should start.';
+});
+$('rpPlay').addEventListener('click', playReplay);
+$('rpNext').addEventListener('click', () => { pauseReplay(); stepReplay(1); });
+$('rpBack').addEventListener('click', () => { pauseReplay(); stepReplay(-1); });
+$('rpRestart').addEventListener('click', () => { pauseReplay(); replay.idx = replay.start; showReplay(); });
+$('rpSpeed').addEventListener('click', () => {
+  replay.speed = SPEEDS[(SPEEDS.indexOf(replay.speed) + 1) % SPEEDS.length];
+  $('rpSpeed').textContent = replay.speed + '×';
+  if (replay.timer) { pauseReplay(); playReplay(); }
+});
+$('rpExit').addEventListener('click', () => stopReplay());
 
 // ---------- data ----------
 function msg(t) { const m = $('msg'); m.textContent = t || ''; m.style.display = t ? 'block' : 'none'; }
@@ -408,7 +493,7 @@ async function loadAll() {
   status('Loading…', '#f5b041'); msg('');
   try {
     const n = S.tf === 'M1' ? 3000 : S.tf === 'H4' ? 1500 : 3000;
-    bars = await get(S.tf, n);
+    allBars = await get(S.tf, n); bars = allBars; stopReplay(true);
     const span = bars[bars.length - 1].t - bars[0].t;
     htf = {};
     for (const tf of htfNeeded()) {
@@ -435,8 +520,10 @@ async function poll() {
   try {
     if (demo) demoTick();
     const nu = await get(S.tf, 4);
-    bars = merge(bars, nu);
+    allBars = merge(allBars, nu);
     errCount = 0;
+    if (replay) return;
+    bars = allBars;
     await loadM1();
     const closedNow = lastClosed();
     if (closedNow !== lastClosedT) { await pollHtf(true); compute(false); }
@@ -497,7 +584,7 @@ function compute(initial) {
   const closed = bars.filter((b) => b.done !== false);
   lastClosedT = closed.length ? closed[closed.length - 1].t : 0;
   res = SnR.run(closed, S.tf, htf, { mode: S.mode, showRisk: +S.showRisk, acctBal: +S.acctBal, riskPct: +S.riskPct, maxOpen: +S.maxOpen, exitMode: S.exitMode, spreadUsd: +S.spreadUsd, nShow: +S.nShow });
-  cs.setData(bars.map((b) => ({ time: b.t + OFF, open: b.o, high: b.h, low: b.l, close: b.c })));
+  cs.setData(seriesData(bars));
   emaS.setData(closed.map((b, i) => (isNaN(res.ema[i]) ? null : { time: b.t + OFF, value: res.ema[i] })).filter(Boolean));
   cs.setMarkers(res.signals.slice(-150).map((s) => ({
     time: s.t + OFF, position: s.side === 1 ? 'belowBar' : 'aboveBar', shape: s.side === 1 ? 'arrowUp' : 'arrowDown',
@@ -514,7 +601,7 @@ function compute(initial) {
   // alerts: only signals on the newest closed bar, after the first load
   for (const s of res.signals) {
     const key = s.t + ':' + s.side;
-    if (!seenSig.has(key)) { seenSig.add(key); if (!initial && !firstRun && s.t === lastClosedT) alertSignal(s); }
+    if (!seenSig.has(key)) { seenSig.add(key); if (!initial && !firstRun && !replay && s.t === lastClosedT) alertSignal(s); }
   }
   firstRun = false;
   renderPanel();
@@ -523,7 +610,7 @@ function compute(initial) {
 }
 function updateLive() {
   const b = bars[bars.length - 1]; if (!b) return;
-  cs.update({ time: b.t + OFF, open: b.o, high: b.h, low: b.l, close: b.c });
+  const sd = seriesData(bars.slice(-2)); if (S.chartType !== 'ha') cs.update(sd[sd.length - 1]); else cs.setData(seriesData(bars));
   $('price').textContent = fmt(b.c);
   const ago = bars.find((x) => x.t >= b.t - 86400) || bars[0];
   const d = b.c - ago.c, pc = d / ago.c * 100;
@@ -613,6 +700,12 @@ $('notif').addEventListener('change', async (e) => {
 // ---------- controls ----------
 function markTf() { for (const b of $('tfs').children) b.classList.toggle('on', b.dataset.tf === S.tf); }
 $('tfs').addEventListener('click', (e) => { const tf = e.target.dataset && e.target.dataset.tf; if (!tf || tf === S.tf) return; S.tf = tf; save(); markTf(); loadAll(); });
+$('chartType').value = S.chartType;
+$('chartType').addEventListener('change', (e) => {
+  S.chartType = e.target.value; save();
+  chart.removeSeries(cs); cs = makeSeries(S.chartType); priceLines = [];
+  if (bars.length) compute(true);
+});
 $('mode').value = S.mode;
 $('mode').addEventListener('change', (e) => { S.mode = e.target.value; save(); loadAll(); });
 

@@ -31,7 +31,7 @@ let pollTimer = null, htfTimer = null, busy = false, errCount = 0;
 const LWC = window.LightweightCharts;
 const chart = LWC.createChart($('chart'), {
   autoSize: true,
-  layout: { background: { type: 'solid', color: 'rgba(0,0,0,0)' }, textColor: '#9e9e9e', fontSize: 12, attributionLogo: false },
+  layout: { background: { type: 'solid', color: 'rgba(0,0,0,0)' }, textColor: '#9e9e9e', fontSize: 12, fontFamily: '-apple-system,BlinkMacSystemFont,system-ui,sans-serif', attributionLogo: false },
   grid: { vertLines: { visible: false }, horzLines: { visible: false } },
   rightPriceScale: { borderColor: '#262626' },
   timeScale: { borderColor: '#262626', timeVisible: true, secondsVisible: false, rightOffset: 30 },
@@ -121,7 +121,7 @@ const TV = { teal: '#089981', red: '#F23645', lime: '#00E676', orange: '#FF9800'
 const riskCol = (l) => (l === 0 ? TV.lime : l === 1 ? TV.orange : TV.red);
 const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
 function tag(x, y, txt, bg, fg, side) { // label box; side: 'left' = box starts at x, 'center'
-  ctx.font = '600 11px -apple-system,system-ui,sans-serif';
+  ctx.font = '600 12px -apple-system,system-ui,sans-serif';
   const w = ctx.measureText(txt).width + 10, hh = 17;
   const lx = side === 'center' ? x - w / 2 : x;
   ctx.fillStyle = bg; ctx.fillRect(lx, y - hh / 2, w, hh);
@@ -179,7 +179,7 @@ function drawIndicator(ts, right, h) {
     if (zy1 != null && zy2 != null) {
       ctx.fillStyle = rgba(c, 0.18); ctx.fillRect(xb, zy1, x2 - xb, Math.max(2, zy2 - zy1));
       ctx.strokeStyle = rgba(c, 0.6); ctx.lineWidth = 1; ctx.strokeRect(xb + 0.5, zy1 + 0.5, x2 - xb - 1, Math.max(2, zy2 - zy1) - 1);
-      ctx.font = '600 10px -apple-system,system-ui,sans-serif'; ctx.fillStyle = c;
+      ctx.font = '600 12px -apple-system,system-ui,sans-serif'; ctx.fillStyle = c;
       ctx.fillText((s.side === 1 ? 'Support ' : 'Resistance ') + s.zoneTf + ' | ' + s.risk, xb + 3, zy1 + 11);
     }
     const ln = (p, col, dash) => { const y = Y(p); if (y == null) return; ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash(dash ? [5, 4] : []); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x2, y); ctx.stroke(); };
@@ -206,7 +206,7 @@ function draw() {
   if (selX != null) {
     ctx.strokeStyle = '#2962ff'; ctx.lineWidth = 2; ctx.setLineDash([]);
     ctx.beginPath(); ctx.moveTo(selX, 0); ctx.lineTo(selX, h); ctx.stroke();
-    const lab = 'Re: ' + new Date((selT + OFF) * 1000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' }) + '  ' + tMy(selT).split(' ')[1]; ctx.font = '600 13px -apple-system,system-ui,sans-serif';
+    const lab = 'Re: ' + new Date((selT + OFF) * 1000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' }) + '  ' + tMy(selT).split(' ')[1]; ctx.font = '600 12px -apple-system,system-ui,sans-serif';
     const w2 = ctx.measureText(lab).width + 16, lx = Math.max(0, Math.min(right - w2, selX - w2 / 2));
     ctx.fillStyle = '#2962ff'; ctx.fillRect(lx, h - 26, w2, 24); ctx.fillStyle = '#fff'; ctx.fillText(lab, lx + 8, h - 9);
     ctx.font = '22px sans-serif'; ctx.fillText('✂', selX - 10, h / 2);
@@ -356,7 +356,7 @@ function pipTag(s, cx, by, bars2) {
   const d = s.p2 - s.p1, pips = d / (S.pipUsd || 0.1);
   const nb = Math.round(Math.abs(s.t2 - s.t1) / tfSec());
   const txt = (d >= 0 ? '+' : '') + pips.toFixed(1) + ' pip  (' + (d >= 0 ? '+' : '') + d.toFixed(2) + ')' + (bars2 ? '  ·  ' + nb + ' bar' : '');
-  ctx.font = '700 13px -apple-system,system-ui,sans-serif';
+  ctx.font = '600 12px -apple-system,system-ui,sans-serif';
   const w = ctx.measureText(txt).width + 14;
   ctx.fillStyle = d >= 0 ? '#1f8f84' : '#c0392b';
   ctx.fillRect(cx - w / 2, by - 18, w, 22);

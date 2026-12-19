@@ -390,10 +390,37 @@ function startReplayAt(i) {
 }
 function showReplay() {
   bars = allBars.slice(0, replay.idx).map((b) => Object.assign({}, b, { done: true }));
+  replay.frame = 0;
   compute(true);
-  $('rpInfo').textContent = tMy(bars[bars.length - 1].t) + '  ·  ' + (allBars.length - replay.idx) + ' bars left';
+  rpUi();
+}
+function rpUi() {
+  const s = $('rpSeek');
+  s.min = 60; s.max = allBars.length; s.value = replay.idx;
+  s.style.setProperty('--pct', ((replay.idx - 60) / Math.max(1, allBars.length - 60) * 100) + '%');
+  $('rpInfo').textContent = tMy(bars[bars.length - 1].t);
+  $('rpEnd').textContent = tMy(allBars[allBars.length - 1].t);
   $('rpPlay').innerHTML = replay.timer ? '❚❚' : '▶';
   $('rpPlay').setAttribute('aria-label', replay.timer ? 'Pause' : 'Play');
+}
+// one candle is drawn in 5 frames (open -> wick -> wick -> close) so playback looks like a video
+const FRAMES = 5;
+function frameBar(b, f) {
+  const bull = b.c >= b.o, path = bull ? [b.o, b.l, b.h, b.c] : [b.o, b.h, b.l, b.c];
+  const k = Math.min(path.length - 1, Math.floor(f * (path.length - 1) / (FRAMES - 1)));
+  const seen = path.slice(0, k + 1), c = path[k];
+  return { t: b.t, o: b.o, h: Math.max(...seen), l: Math.min(...seen), c, done: false };
+}
+function tickReplay() {
+  if (!replay) return;
+  if (replay.idx >= allBars.length) { pauseReplay(); rpUi(); return; }
+  replay.frame = (replay.frame || 0) + 1;
+  if (replay.frame >= FRAMES) { stepReplay(1); return; }
+  const nb = frameBar(allBars[replay.idx], replay.frame);
+  const shown = bars.concat([nb]);
+  const sd = seriesData(shown.slice(-2));
+  try { cs.update(sd[sd.length - 1]); } catch (e) {}
+  $('price').textContent = fmt(nb.c);
 }
 function stepReplay(n) {
   if (!replay) return;
@@ -402,12 +429,21 @@ function stepReplay(n) {
   showReplay();
   if (replay.timer) chart.timeScale().scrollToRealTime();
 }
+let seekRaf = 0;
+$('rpSeek').addEventListener('input', (e) => {
+  if (!replay) return;
+  pauseReplay();
+  replay.idx = +e.target.value;
+  cancelAnimationFrame(seekRaf);
+  seekRaf = requestAnimationFrame(() => { showReplay(); chart.timeScale().scrollToRealTime(); });
+});
 function pauseReplay() { if (replay && replay.timer) { clearInterval(replay.timer); replay.timer = null; } }
 function playReplay() {
   if (!replay) return;
   if (replay.timer) { pauseReplay(); showReplay(); return; }
   if (replay.idx >= allBars.length) replay.idx = replay.start;
-  replay.timer = setInterval(() => stepReplay(1), 1000 / replay.speed);
+  replay.timer = setInterval(tickReplay, 1000 / replay.speed / FRAMES);
+  chart.timeScale().scrollToRealTime();
   showReplay();
 }
 function stopReplay(silent) {
@@ -419,8 +455,9 @@ function stopReplay(silent) {
 let pickReplay = false;
 $('replayBtn').addEventListener('click', () => {
   if (replay) { stopReplay(); return; }
-  pickReplay = true; setTool('');
-  $('toolHint').textContent = 'Tap the chart where the replay should start.';
+  setTool('');
+  startReplayAt(Math.round(allBars.length * 0.35));
+  chart.timeScale().scrollToRealTime();
 });
 $('rpPlay').addEventListener('click', playReplay);
 $('rpNext').addEventListener('click', () => { pauseReplay(); stepReplay(1); });

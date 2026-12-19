@@ -31,10 +31,10 @@ let pollTimer = null, htfTimer = null, busy = false, errCount = 0;
 const LWC = window.LightweightCharts;
 const chart = LWC.createChart($('chart'), {
   autoSize: true,
-  layout: { background: { type: 'solid', color: '#000000' }, textColor: '#9e9e9e', fontSize: 12 },
+  layout: { background: { type: 'solid', color: '#000000' }, textColor: '#9e9e9e', fontSize: 12, attributionLogo: false },
   grid: { vertLines: { color: '#141414' }, horzLines: { color: '#141414' } },
   rightPriceScale: { borderColor: '#262626' },
-  timeScale: { borderColor: '#262626', timeVisible: true, secondsVisible: false, rightOffset: 8 },
+  timeScale: { borderColor: '#262626', timeVisible: true, secondsVisible: false, rightOffset: 30 },
   crosshair: { mode: 0 },
   localization: { priceFormatter: (p) => p.toFixed(2) },
 });
@@ -44,7 +44,7 @@ function makeSeries(type) {
   if (type === 'area') return chart.addAreaSeries({ lineColor: '#6f9cff', topColor: 'rgba(111,156,255,0.35)', bottomColor: 'rgba(111,156,255,0.02)', lineWidth: 2, priceFormat: PF });
   if (type === 'bars') return chart.addBarSeries({ upColor: '#26a69a', downColor: '#ef5350', thinBars: false, priceFormat: PF });
   if (type === 'hollow') return chart.addCandlestickSeries({ upColor: 'rgba(0,0,0,0)', downColor: '#ef5350', borderUpColor: '#26a69a', borderDownColor: '#ef5350', wickUpColor: '#26a69a', wickDownColor: '#ef5350', priceFormat: PF });
-  return chart.addCandlestickSeries({ upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350', priceFormat: PF });
+  return chart.addCandlestickSeries({ upColor: '#089981', downColor: '#F23645', borderVisible: false, wickUpColor: '#089981', wickDownColor: '#F23645', priceFormat: PF });
 }
 let cs = makeSeries(S.chartType);
 // display data for the chosen chart type (Heikin Ashi is display only; signals use real prices)
@@ -66,7 +66,7 @@ function seriesData(list) {
   });
 }
 let selT = null, selX = null; // replay start picker
-const emaS = chart.addLineSeries({ color: 'rgba(111,156,255,0.8)', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+const emaS = chart.addLineSeries({ color: 'rgba(41,98,255,0.6)', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
 let priceLines = [];
 
 // ---------- overlay (zones) ----------
@@ -85,6 +85,83 @@ function barTimeAtOrAfter(t) {
   while (lo < hi) { const m = (lo + hi) >> 1; if (bars[m].t < t) lo = m + 1; else hi = m; }
   return bars[lo].t;
 }
+// TradingView palette (what the Pine script uses)
+const TV = { teal: '#089981', red: '#F23645', lime: '#00E676', orange: '#FF9800', yellow: '#FFEB3B', green: '#4CAF50' };
+const riskCol = (l) => (l === 0 ? TV.lime : l === 1 ? TV.orange : TV.red);
+const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+function tag(x, y, txt, bg, fg, side) { // label box; side: 'left' = box starts at x, 'center'
+  ctx.font = '600 11px -apple-system,system-ui,sans-serif';
+  const w = ctx.measureText(txt).width + 10, hh = 17;
+  const lx = side === 'center' ? x - w / 2 : x;
+  ctx.fillStyle = bg; ctx.fillRect(lx, y - hh / 2, w, hh);
+  ctx.fillStyle = fg; ctx.fillText(txt, lx + 5, y + 4);
+}
+function drawIndicator(ts, right, h) {
+  const X = (i) => ts.logicalToCoordinate(i);
+  const Y = (p) => cs.priceToCoordinate(p);
+  // small S/R bars at swing highs / lows
+  ctx.lineWidth = 3; ctx.setLineDash([]);
+  for (const b of res.srBars) {
+    const x1 = X(b.i - 1), x2 = X(b.i + 1), y = Y(b.y);
+    if (x1 == null || x2 == null || y == null || x2 < 0 || x1 > right) continue;
+    ctx.strokeStyle = rgba(b.up ? TV.teal : TV.red, 0.9);
+    ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
+  }
+  // trendlines
+  for (const l of res.tlines) {
+    const x1 = X(l.x1), x2 = X(l.x2), y1 = Y(l.y1), y2 = Y(l.y2);
+    if ([x1, x2, y1, y2].some((v) => v == null)) continue;
+    const c = l.up ? TV.teal : TV.red;
+    ctx.strokeStyle = l.broken ? rgba(c, 0.45) : c; ctx.lineWidth = l.broken ? 1 : 2; ctx.setLineDash([6, 4]);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  // zones: box from the swing candle, extended right; label right of the last bar
+  const lastX = X(bars.length - 1) ?? right;
+  const labY = [];
+  for (const z of res.zones) {
+    const y1 = Y(z.hi), y2 = Y(z.lo);
+    if (y1 == null || y2 == null) continue;
+    const bt = barTimeAtOrAfter(z.t1);
+    let x = bt == null ? 0 : ts.timeToCoordinate(bt + OFF);
+    if (x == null) x = 0;
+    const sup = z.side === 1, c = sup ? TV.teal : TV.red, hh = Math.max(2, y2 - y1);
+    ctx.fillStyle = rgba(c, z.inZone ? 0.22 : 0.12); ctx.fillRect(x, y1, right - x, hh);
+    ctx.strokeStyle = rgba(c, 0.7); ctx.lineWidth = 1; ctx.setLineDash(z.flip > 0 ? [5, 4] : []);
+    ctx.strokeRect(x + 0.5, y1 + 0.5, right - x - 1, hh - 1); ctx.setLineDash([]);
+    // "start" marker at the swing candle
+    if (x > 0) tag(x - 14, z.kind === 1 ? y1 - 10 : y2 + 10, 'start', rgba(c, 0.85), '#fff', 'left');
+    ctx.font = '600 12px -apple-system,system-ui,sans-serif';
+    ctx.fillStyle = riskCol(z.lvl);
+    let ly = (y1 + y2) / 2 + 4;
+    while (labY.some((u) => Math.abs(u - ly) < 14)) ly += sup ? 14 : -14;
+    labY.push(ly);
+    ctx.fillText((sup ? 'Support ' : 'Resistance ') + z.tf + ' | ' + z.risk + ' risk', Math.min(lastX + 14, right - 175), ly);
+  }
+  // signals: zone box at the signal, short Entry/SL/TP lines (20 bars); price labels only on the latest
+  const sigs = res.signals, last = sigs[sigs.length - 1];
+  for (const s of sigs) {
+    const x0 = X(s.i), x2 = X(s.i + 20), xb = X(s.i - 12);
+    if (x0 == null || x2 == null || x2 < 0 || xb > right) continue;
+    const c = s.side === 1 ? TV.teal : TV.red;
+    const zy1 = Y(s.zoneHi), zy2 = Y(s.zoneLo);
+    if (zy1 != null && zy2 != null) {
+      ctx.fillStyle = rgba(c, 0.18); ctx.fillRect(xb, zy1, x2 - xb, Math.max(2, zy2 - zy1));
+      ctx.strokeStyle = rgba(c, 0.6); ctx.lineWidth = 1; ctx.strokeRect(xb + 0.5, zy1 + 0.5, x2 - xb - 1, Math.max(2, zy2 - zy1) - 1);
+      ctx.font = '600 10px -apple-system,system-ui,sans-serif'; ctx.fillStyle = c;
+      ctx.fillText((s.side === 1 ? 'Support ' : 'Resistance ') + s.zoneTf + ' | ' + s.risk, xb + 3, zy1 + 11);
+    }
+    const ln = (p, col, dash) => { const y = Y(p); if (y == null) return; ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash(dash ? [5, 4] : []); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x2, y); ctx.stroke(); };
+    ln(s.en, TV.yellow, false); ln(s.sl, TV.red, true); ln(s.tp1, TV.lime, true); ln(s.tp2, TV.green, true);
+    ctx.setLineDash([]);
+    if (s === last) {
+      tag(x2, Y(s.en), 'ENTRY ' + s.en.toFixed(2), TV.yellow, '#000', 'left');
+      tag(x2, Y(s.sl), 'SL ' + s.sl.toFixed(2), TV.red, '#fff', 'left');
+      tag(x2, Y(s.tp1), 'TP1 ' + s.tp1.toFixed(2), TV.lime, '#000', 'left');
+      tag(x2, Y(s.tp2), 'TP2 ' + s.tp2.toFixed(2), TV.green, '#fff', 'left');
+    }
+  }
+}
 function draw() {
   const w = cv.clientWidth, h = cv.clientHeight;
   ctx.clearRect(0, 0, w, h);
@@ -92,34 +169,7 @@ function draw() {
   const ts = chart.timeScale(), right = ts.width();
   const usedY = [];
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, right, h); ctx.clip();
-  for (const z of (res ? res.zones : [])) {
-    const y1 = cs.priceToCoordinate(z.hi), y2 = cs.priceToCoordinate(z.lo);
-    if (y1 == null || y2 == null) continue;
-    const bt = barTimeAtOrAfter(z.t1);
-    let x = bt == null ? 0 : ts.timeToCoordinate(bt + OFF);
-    if (x == null) x = 0;
-    x = Math.max(0, x);
-    const sup = z.side === 1;
-    const col = sup ? '38,166,154' : '239,83,80';
-    ctx.fillStyle = `rgba(${col},${z.inZone ? 0.28 : 0.15})`;
-    ctx.fillRect(x, y1, right - x, Math.max(2, y2 - y1));
-    ctx.strokeStyle = `rgba(${col},0.6)`;
-    ctx.setLineDash(z.flip > 0 ? [5, 4] : []);
-    ctx.strokeRect(x + 0.5, y1 + 0.5, right - x - 1, Math.max(2, y2 - y1) - 1);
-    ctx.setLineDash([]);
-    ctx.fillStyle = `rgb(${col})`; ctx.fillRect(x, y1, 3, Math.max(2, y2 - y1));
-    const txt = (sup ? 'S' : 'R') + ' · ' + z.tf + ' · ' + z.risk + (z.test ? '' : ' · fresh');
-    ctx.font = '600 12px -apple-system,system-ui,sans-serif';
-    const tw = ctx.measureText(txt).width;
-    const lx = Math.max(x + 8, Math.min(right - tw - 14, x + 8));
-    let ly = sup ? y2 + 4 : y1 - 20;
-    while (usedY.some((u) => Math.abs(u - ly) < 18)) ly += sup ? 18 : -18;
-    usedY.push(ly);
-    ctx.fillStyle = sup ? 'rgba(18,40,42,0.9)' : 'rgba(42,22,32,0.9)';
-    ctx.fillRect(lx - 5, ly, tw + 10, 17);
-    ctx.fillStyle = z.lvl === 0 ? (sup ? '#9ff0de' : '#ffb4b2') : z.lvl === 1 ? '#f5b041' : '#ff8a87';
-    ctx.fillText(txt, lx, ly + 13);
-  }
+  if (res) drawIndicator(ts, right, h);
   drawShapes(right);
   if (selX != null) {
     ctx.strokeStyle = '#2962ff'; ctx.lineWidth = 2; ctx.setLineDash([]);
@@ -675,18 +725,13 @@ function compute(initial) {
   res = SnR.run(closed, S.tf, htf, { mode: S.mode, showRisk: +S.showRisk, acctBal: +S.acctBal, riskPct: +S.riskPct, maxOpen: +S.maxOpen, exitMode: S.exitMode, spreadUsd: +S.spreadUsd, nShow: +S.nShow });
   cs.setData(seriesData(bars));
   emaS.setData(closed.map((b, i) => (isNaN(res.ema[i]) ? null : { time: b.t + OFF, value: res.ema[i] })).filter(Boolean));
-  cs.setMarkers(res.signals.slice(-150).map((s) => ({
-    time: s.t + OFF, position: s.side === 1 ? 'belowBar' : 'aboveBar', shape: s.side === 1 ? 'arrowUp' : 'arrowDown',
-    color: s.lvl === 0 ? (s.side === 1 ? '#26a69a' : '#ef5350') : s.lvl === 1 ? '#f5b041' : '#c0392b',
-    text: (s.side === 1 ? 'BUY' : 'SELL') + ' ' + s.risk,
-  })));
+  const lastSig = res.signals[res.signals.length - 1];
+  cs.setMarkers(res.signals.slice(-150).map((s) => (s === lastSig ? {
+    time: s.t + OFF, position: s.side === 1 ? 'belowBar' : 'aboveBar', shape: s.side === 1 ? 'arrowUp' : 'arrowDown', size: 1.4,
+    color: s.side === 1 ? TV.teal : TV.red, text: (s.side === 1 ? 'BUY' : 'SELL') + (s.lim ? ' LIMIT' : '') + ' | ' + s.risk + ' risk',
+  } : { time: s.t + OFF, position: s.side === 1 ? 'belowBar' : 'aboveBar', shape: s.side === 1 ? 'arrowUp' : 'arrowDown', size: 0.6, color: s.side === 1 ? TV.teal : TV.red })));
   for (const pl of priceLines) cs.removePriceLine(pl);
   priceLines = [];
-  const L = res.signals[res.signals.length - 1];
-  if (L) {
-    const mk = (p, c, t, st) => priceLines.push(cs.createPriceLine({ price: p, color: c, lineWidth: 1, lineStyle: st, axisLabelVisible: true, title: t }));
-    mk(L.en, '#e7eaf0', 'ENTRY', 0); mk(L.sl, '#ef5350', 'SL', 2); mk(L.tp1, '#4cc9b0', 'TP1', 2); mk(L.tp2, '#26a69a', 'TP2', 2);
-  }
   // alerts: only signals on the newest closed bar, after the first load
   for (const s of res.signals) {
     const key = s.t + ':' + s.side;

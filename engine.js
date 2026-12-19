@@ -315,7 +315,42 @@
         }
       }
     }
+    // trendlines + small S/R bars on the chart timeframe (same rules as the Pine script)
+    const tlLen = s.tlLen || 5, tlLook = s.tlLook || 300, tlNum = s.tlNum || 3;
+    const phs = [], pls = [], srBars = [];
+    for (let i = 0; i < chart.length; i++) {
+      const ph = pivot(chart, i, tlLen, true), pl = pivot(chart, i, tlLen, false), a = atrC[i] || 0;
+      if (!isNaN(ph)) { phs.push([i - tlLen, ph]); if (phs.length > 40) phs.shift(); srBars.push({ i: i - tlLen, y: ph + a * 0.15, up: false }); }
+      if (!isNaN(pl)) { pls.push([i - tlLen, pl]); if (pls.length > 40) pls.shift(); srBars.push({ i: i - tlLen, y: pl - a * 0.15, up: true }); }
+    }
+    const lastI = chart.length - 1, atrL = atrC[lastI] || 0;
+    function trends(pts, up) {
+      const cand = [];
+      for (let a = 0; a < pts.length - 1; a++) {
+        const [ax, ay] = pts[a];
+        if (ax < lastI - tlLook) continue;
+        let best = NaN, bk = -1;
+        for (let k = a + 1; k < pts.length; k++) {
+          const yk = pts[k][1];
+          if (up ? yk < ay : yk > ay) break;
+          const sl = (yk - ay) / (pts[k][0] - ax);
+          if (isNaN(best) || (up ? sl < best : sl > best)) { best = sl; bk = k; }
+        }
+        if (bk >= 0 && (up ? best > 0 : best < 0) && !cand.some((c) => c.bk === bk)) cand.push({ a, bk, sl: best });
+      }
+      return cand.slice(-tlNum).map((c) => {
+        const [ax, ay] = pts[c.a], bx = pts[c.bk][0];
+        let ex = lastI + 5, broken = false;
+        for (let x = bx + 1; x <= lastI; x++) {
+          const lv = ay + c.sl * (x - ax), c0 = chart[x].c;
+          if (up ? c0 < lv - atrL * 0.3 : c0 > lv + atrL * 0.3) { ex = x; broken = true; break; }
+        }
+        return { x1: ax, y1: ay, x2: ex, y2: ay + c.sl * (ex - ax), up, broken };
+      });
+    }
+    const tlines = chart.length ? trends(pls, true).concat(trends(phs, false)) : [];
     return {
+      tlines, srBars: srBars.slice(-160),
       zones: shown, signals, trades, closed, days, weeks, tot, ema: e50, atr: atrC,
       info: { nmA, nmB, bOn: Z.bOn, upNow, inZone: shown.some((z) => z.inZone), inSess: last ? (!Z.sessOn || inSession(last.t, s)) : true, tfA: Z.a, tfB: Z.b },
     };

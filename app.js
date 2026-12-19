@@ -43,7 +43,7 @@ let priceLines = [];
 // ---------- overlay (zones) ----------
 const cv = $('overlay'), ctx = cv.getContext('2d');
 function sizeCanvas() {
-  const r = $('chartWrap').getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  const r = $('chartArea').getBoundingClientRect(), d = window.devicePixelRatio || 1;
   cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
   cv.style.width = r.width + 'px'; cv.style.height = r.height + 'px';
   ctx.setTransform(d, 0, 0, d, 0, 0);
@@ -59,11 +59,11 @@ function barTimeAtOrAfter(t) {
 function draw() {
   const w = cv.clientWidth, h = cv.clientHeight;
   ctx.clearRect(0, 0, w, h);
-  if (!res || !bars.length) return;
+  if (!bars.length) return;
   const ts = chart.timeScale(), right = ts.width();
   const usedY = [];
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, right, h); ctx.clip();
-  for (const z of res.zones) {
+  for (const z of (res ? res.zones : [])) {
     const y1 = cs.priceToCoordinate(z.hi), y2 = cs.priceToCoordinate(z.lo);
     if (y1 == null || y2 == null) continue;
     const bt = barTimeAtOrAfter(z.t1);
@@ -91,10 +91,150 @@ function draw() {
     ctx.fillStyle = z.lvl === 0 ? (sup ? '#9ff0de' : '#ffb4b2') : z.lvl === 1 ? '#f5b041' : '#ff8a87';
     ctx.fillText(txt, lx, ly + 13);
   }
+  drawShapes(right);
   ctx.restore();
 }
 chart.timeScale().subscribeVisibleLogicalRangeChange(() => requestAnimationFrame(draw));
-new ResizeObserver(sizeCanvas).observe($('chartWrap'));
+new ResizeObserver(sizeCanvas).observe($('chartArea'));
+
+
+// ---------- drawing tools ----------
+let shapes = store.get('snr.draw', []);
+let tool = '', color = '#f5d142', cur = null;
+const saveShapes = () => store.set('snr.draw', shapes);
+const tfSec = () => SnR.TF_SEC[S.tf];
+function xToT(x) {
+  const lg = chart.timeScale().coordinateToLogical(x);
+  if (lg == null || !bars.length) return null;
+  const n = bars.length, i0 = Math.max(0, Math.min(n - 1, Math.floor(lg)));
+  return bars[i0].t + (lg - i0) * tfSec();
+}
+function tToX(t) {
+  if (!bars.length) return null;
+  let lo = 0, hi = bars.length - 1;
+  if (t < bars[0].t) return chart.timeScale().logicalToCoordinate((t - bars[0].t) / tfSec());
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (bars[m].t <= t) lo = m; else hi = m - 1; }
+  let f = (t - bars[lo].t) / tfSec();
+  if (lo < bars.length - 1) f = Math.min(f, 0.999);
+  return chart.timeScale().logicalToCoordinate(lo + f);
+}
+const yP = (p) => cs.priceToCoordinate(p);
+function shapeXY(s) {
+  if (s.type === 'h') return { y: yP(s.p1) };
+  if (s.type === 'p') return { pts: s.pts.map(([t, p]) => [tToX(t), yP(p)]) };
+  return { x1: tToX(s.t1), y1: yP(s.p1), x2: tToX(s.t2), y2: yP(s.p2) };
+}
+function drawShapes(right) {
+  const all = cur ? shapes.concat([cur]) : shapes;
+  ctx.lineWidth = 2; ctx.setLineDash([]);
+  for (const s of all) {
+    const g = shapeXY(s);
+    ctx.strokeStyle = s.col; ctx.fillStyle = s.col;
+    if (s.type === 'h') {
+      if (g.y == null) continue;
+      ctx.beginPath(); ctx.moveTo(0, g.y); ctx.lineTo(right, g.y); ctx.stroke();
+      ctx.font = '600 12px -apple-system,system-ui,sans-serif';
+      ctx.fillText(s.p1.toFixed(2), right - 60, g.y - 5);
+    } else if (s.type === 't') {
+      if ([g.x1, g.y1, g.x2, g.y2].some((v) => v == null)) continue;
+      pipTag(s, g.x2, g.y2 - 10, false);
+      // extend to the right edge
+      const dx = g.x2 - g.x1, ex = dx > 0 ? right : g.x2, ey = dx > 0 ? g.y1 + (g.y2 - g.y1) * (right - g.x1) / dx : g.y2;
+      ctx.beginPath(); ctx.moveTo(g.x1, g.y1); ctx.lineTo(ex, ey); ctx.stroke();
+      for (const [x, y] of [[g.x1, g.y1], [g.x2, g.y2]]) { ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fill(); }
+    } else if (s.type === 'r') {
+      if ([g.x1, g.y1, g.x2, g.y2].some((v) => v == null)) continue;
+      const x = Math.min(g.x1, g.x2), y = Math.min(g.y1, g.y2), w = Math.abs(g.x2 - g.x1), h = Math.abs(g.y2 - g.y1);
+      ctx.globalAlpha = 0.18; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1; ctx.strokeRect(x, y, w, h);
+      pipTag(s, (g.x1 + g.x2) / 2, y - 8, false);
+    } else if (s.type === 'm') {
+      if ([g.x1, g.y1, g.x2, g.y2].some((v) => v == null)) continue;
+      const up = s.p2 >= s.p1, c = up ? '38,166,154' : '239,83,80';
+      const x = Math.min(g.x1, g.x2), y = Math.min(g.y1, g.y2), w = Math.abs(g.x2 - g.x1), h = Math.abs(g.y2 - g.y1);
+      ctx.fillStyle = `rgba(${c},0.22)`; ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = `rgb(${c})`; ctx.beginPath(); ctx.moveTo(g.x1, g.y1); ctx.lineTo(g.x1, g.y2); ctx.lineTo(g.x2, g.y2); ctx.stroke();
+      pipTag(s, (g.x1 + g.x2) / 2, up ? y - 8 : y + h + 26, true);
+    } else if (s.type === 'p') {
+      const pts = g.pts.filter(([x, y]) => x != null && y != null);
+      if (pts.length < 2) continue;
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const [x, y] of pts.slice(1)) ctx.lineTo(x, y); ctx.stroke();
+    }
+  }
+}
+function pipTag(s, cx, by, bars2) {
+  const d = s.p2 - s.p1, pips = d / (S.pipUsd || 0.1);
+  const nb = Math.round(Math.abs(s.t2 - s.t1) / tfSec());
+  const txt = (d >= 0 ? '+' : '') + pips.toFixed(1) + ' pip  (' + (d >= 0 ? '+' : '') + d.toFixed(2) + ')' + (bars2 ? '  ·  ' + nb + ' bar' : '');
+  ctx.font = '700 13px -apple-system,system-ui,sans-serif';
+  const w = ctx.measureText(txt).width + 14;
+  ctx.fillStyle = d >= 0 ? '#1f8f84' : '#c0392b';
+  ctx.fillRect(cx - w / 2, by - 18, w, 22);
+  ctx.fillStyle = '#fff'; ctx.fillText(txt, cx - w / 2 + 7, by - 2);
+}
+function distTo(s, x, y) {
+  const g = shapeXY(s), seg = (ax, ay, bx, by) => {
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1;
+    const k = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L));
+    return Math.hypot(x - ax - k * dx, y - ay - k * dy);
+  };
+  if (s.type === 'h') return g.y == null ? 1e9 : Math.abs(y - g.y);
+  if (s.type === 'p') { let d = 1e9; for (let i = 1; i < g.pts.length; i++) d = Math.min(d, seg(...g.pts[i - 1], ...g.pts[i])); return d; }
+  if ([g.x1, g.y1, g.x2, g.y2].some((v) => v == null)) return 1e9;
+  if (s.type === 't') return seg(g.x1, g.y1, g.x2, g.y2);
+  const x1 = Math.min(g.x1, g.x2), x2 = Math.max(g.x1, g.x2), y1 = Math.min(g.y1, g.y2), y2 = Math.max(g.y1, g.y2);
+  return x >= x1 && x <= x2 && y >= y1 && y <= y2 ? 0 : 1e9;
+}
+const HINTS = { h: 'Ketik pada carta untuk letak garis mendatar.', t: 'Sentuh titik pertama, seret ke titik kedua.', r: 'Sentuh satu bucu, seret ke bucu bertentangan. Tinggi kotak ditunjuk dalam pip.', m: 'Sentuh harga mula, seret ke harga akhir untuk kira pip.', p: 'Lukis bebas dengan jari atau Apple Pencil.', e: 'Ketik lukisan yang nak dipadam.' };
+function setTool(t) {
+  tool = t;
+  for (const b of $('tools').querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === t);
+  cv.classList.toggle('drawing', !!t);
+  $('toolHint').textContent = HINTS[t] || '';
+}
+function pos(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+cv.addEventListener('pointerdown', (e) => {
+  if (!tool || !bars.length) return;
+  e.preventDefault(); cv.setPointerCapture(e.pointerId);
+  const [x, y] = pos(e), t = xToT(x), p = cs.coordinateToPrice(y);
+  if (t == null || p == null) return;
+  if (tool === 'e') {
+    let bi = -1, bd = 14;
+    shapes.forEach((s, i) => { const d = distTo(s, x, y); if (d < bd) { bd = d; bi = i; } });
+    if (bi >= 0) { shapes.splice(bi, 1); saveShapes(); draw(); }
+    return;
+  }
+  if (tool === 'h') { shapes.push({ type: 'h', p1: p, col: color }); saveShapes(); setTool(''); draw(); return; }
+  cur = tool === 'p' ? { type: 'p', pts: [[t, p]], col: color } : { type: tool, t1: t, p1: p, t2: t, p2: p, col: color };
+});
+cv.addEventListener('pointermove', (e) => {
+  if (!cur) return;
+  const [x, y] = pos(e), t = xToT(x), p = cs.coordinateToPrice(y);
+  if (t == null || p == null) return;
+  if (cur.type === 'p') cur.pts.push([t, p]); else { cur.t2 = t; cur.p2 = p; }
+  draw();
+});
+function endDraw() {
+  if (!cur) return;
+  const g = shapeXY(cur);
+  const tiny = cur.type === 'p' ? cur.pts.length < 3 : Math.hypot((g.x2 || 0) - (g.x1 || 0), (g.y2 || 0) - (g.y1 || 0)) < 6;
+  if (!tiny) { shapes.push(cur); saveShapes(); }
+  cur = null;
+  if (tool !== 'p') setTool('');
+  draw();
+}
+cv.addEventListener('pointerup', endDraw);
+cv.addEventListener('pointercancel', endDraw);
+$('tools').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.tool !== undefined) setTool(b.dataset.tool === tool ? '' : b.dataset.tool);
+  else if (b.dataset.col) { color = b.dataset.col; for (const s of $('tools').querySelectorAll('.sw')) s.classList.toggle('on', s === b); }
+  else if (b.id === 'undoBtn') { shapes.pop(); saveShapes(); draw(); }
+  else if (b.id === 'clearBtn') {
+    if (b.dataset.armed) { shapes = []; saveShapes(); draw(); delete b.dataset.armed; b.firstElementChild.textContent = 'Padam semua'; }
+    else { b.dataset.armed = '1'; b.firstElementChild.textContent = 'Ketik lagi untuk sahkan'; setTimeout(() => { delete b.dataset.armed; b.firstElementChild.textContent = 'Padam semua'; }, 3000); }
+  }
+});
 
 // ---------- data ----------
 function msg(t) { const m = $('msg'); m.textContent = t || ''; m.style.display = t ? 'block' : 'none'; }

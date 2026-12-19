@@ -213,7 +213,7 @@ cv.addEventListener('pointerdown', (e) => {
   }
   if (tool !== 'p') {
     const hh = hitShape(x, y);
-    if (hh && hh.part !== 'body') { selI = hh.i; drag = { part: hh.part, t0: t, p0: p, orig: JSON.parse(JSON.stringify(shapes[hh.i])) }; draw(); return; }
+    if (hh && (hh.part !== 'body' || tool !== 'e')) { selI = hh.i; drag = { part: hh.part, t0: t, p0: p, orig: JSON.parse(JSON.stringify(shapes[hh.i])) }; draw(); return; }
   }
   if (tool === 'h') { shapes.push({ type: 'h', p1: p, col: color }); saveShapes(); setTool(''); draw(); return; }
   cur = tool === 'p' ? { type: 'p', pts: [[t, p]], col: color } : { type: tool, t1: t, p1: p, t2: t, p2: p, col: color };

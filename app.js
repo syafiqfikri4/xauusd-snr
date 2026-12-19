@@ -11,7 +11,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0 }, store.get('snr.settings', {}));
+let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0, sideW: 0 }, store.get('snr.settings', {}));
 let token = store.get('snr.token', '');
 let demo = false;
 const save = () => store.set('snr.settings', S);
@@ -262,6 +262,21 @@ applyChartH();
   const end = () => { if (on) { on = false; save(); } };
   bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
 })();
+function applySideW() { const a = document.querySelector('aside'); a.style.width = S.sideW > 0 ? S.sideW + 'px' : ''; }
+applySideW();
+(function () {
+  const bar = $('wBar'); let x0 = 0, w0 = 0, on = false, lastTap = 0;
+  bar.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); on = true; x0 = e.clientX; w0 = document.querySelector('aside').getBoundingClientRect().width; bar.setPointerCapture(e.pointerId);
+    const now = Date.now(); if (now - lastTap < 350) { S.sideW = 0; save(); applySideW(); on = false; } lastTap = now;
+  });
+  bar.addEventListener('pointermove', (e) => {
+    if (!on) return;
+    S.sideW = Math.round(Math.max(240, Math.min(window.innerWidth - 360, w0 - (e.clientX - x0)))); applySideW();
+  });
+  const end = () => { if (on) { on = false; save(); } };
+  bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
+})();
 function setGridLbl() { $('gridLbl').textContent = 'Grid: ' + (GRID[S.grid] || GRID.fine).name; }
 setGridLbl();
 $('gridBtn').addEventListener('click', () => { const o = ['fine', 'normal', 'off']; S.grid = o[(o.indexOf(S.grid) + 1) % 3]; save(); setGridLbl(); draw(); });
@@ -470,7 +485,7 @@ const ICON = {
 };
 const RING = [
   ...['M1', 'M5', 'M15', 'H1', 'H4'].map((tf) => ({ tf, label: tf, aria: 'Timeframe ' + tf })),
-  { tool: 'e', label: ICON.e, aria: 'Erase' }, { tool: 'p', label: ICON.p, aria: 'Pencil' }, { tool: 'm', label: ICON.m, aria: 'Measure pips' },
+  { tool: 'e', label: ICON.e, aria: 'Erase' }, { tool: 'm', label: ICON.m, aria: 'Measure pips' },
   { tool: 'r', label: ICON.r, aria: 'Rectangle' }, { tool: 't', label: ICON.t, aria: 'Trend line' }, { tool: 'h', label: ICON.h, aria: 'Horizontal line here' },
 ];
 let ringAt = null;

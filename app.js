@@ -59,8 +59,13 @@ function seriesData(list) {
     });
     return out;
   }
-  return list.map((b) => ({ time: b.t + OFF, open: b.o, high: b.h, low: b.l, close: b.c }));
+  return list.map((b) => {
+    const d = { time: b.t + OFF, open: b.o, high: b.h, low: b.l, close: b.c };
+    if (selT != null && b.t > selT) { const c = b.c >= b.o ? 'rgba(38,166,154,0.28)' : 'rgba(239,83,80,0.28)'; d.color = d.wickColor = d.borderColor = c; }
+    return d;
+  });
 }
+let selT = null, selX = null; // replay start picker
 const emaS = chart.addLineSeries({ color: 'rgba(111,156,255,0.8)', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
 let priceLines = [];
 
@@ -116,6 +121,14 @@ function draw() {
     ctx.fillText(txt, lx, ly + 13);
   }
   drawShapes(right);
+  if (selX != null) {
+    ctx.strokeStyle = '#2962ff'; ctx.lineWidth = 2; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(selX, 0); ctx.lineTo(selX, h); ctx.stroke();
+    const lab = 'Replay from ' + tMy(selT); ctx.font = '600 13px -apple-system,system-ui,sans-serif';
+    const w2 = ctx.measureText(lab).width + 16, lx = Math.max(0, Math.min(right - w2, selX - w2 / 2));
+    ctx.fillStyle = '#2962ff'; ctx.fillRect(lx, h - 26, w2, 24); ctx.fillStyle = '#fff'; ctx.fillText(lab, lx + 8, h - 9);
+    ctx.font = '22px sans-serif'; ctx.fillText('✂', selX - 10, h / 2);
+  }
   drawSel(right);
   ctx.restore();
 }
@@ -287,7 +300,7 @@ function hitShape(x, y) {
 }
 function evXY(e) { const r = cv.getBoundingClientRect(), p = e.touches ? e.touches[0] : e; return [p.clientX - r.left, p.clientY - r.top]; }
 function startDrag(e) {
-  if (tool || !bars.length) return;
+  if (tool || !bars.length || cv.dataset.sel) return;
   const [x, y] = evXY(e), h = hitShape(x, y);
   if (!h) { if (selI >= 0 && e.type === 'pointerdown') { selI = -1; draw(); } return; }
   e.stopPropagation(); if (e.cancelable) e.preventDefault();
@@ -364,7 +377,7 @@ $('chartArea').addEventListener('pointerdown', (e) => {
 }, { capture: true });
 $('chartArea').addEventListener('pointerup', (e) => {
   const s = tapStart; tapStart = null;
-  if (!s || s.blocked || $('ring').contains(e.target)) return;
+  if (!s || s.blocked || cv.dataset.sel || $('ring').contains(e.target)) return;
   if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8 || Date.now() - s.t > 400) { if (s.wasOpen) closeRing(); return; }
   if (s.wasOpen) { closeRing(); return; }
   const r = $('chartArea').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -453,12 +466,36 @@ function stopReplay(silent) {
   if (!silent && was) { bars = allBars; compute(true); chart.timeScale().scrollToRealTime(); status('Live · ' + (demo ? 'sample data' : 'OANDA ' + (S.env === 'live' ? 'live' : 'demo')), demo ? '#f5b041' : '#4cc9b0'); }
 }
 let pickReplay = false;
+// pick the start bar like TradingView: a blue line follows your finger, later candles fade, tap to cut
+function beginSelect() {
+  pauseReplay();
+  if (replay) { bars = allBars; replay.selecting = true; } 
+  setTool(''); cv.classList.add('drawing'); cv.dataset.sel = '1';
+  $('toolHint').textContent = 'Move your finger to choose where the replay starts, then lift (or tap) to cut.';
+  const x = chart.timeScale().width() * 0.6; moveSel(x);
+}
+function moveSel(x) {
+  const lg = chart.timeScale().coordinateToLogical(x); if (lg == null) return;
+  const i = Math.max(60, Math.min(allBars.length - 1, Math.round(lg)));
+  selT = allBars[i].t; selX = chart.timeScale().logicalToCoordinate(i);
+  cs.setData(seriesData(allBars)); draw();
+}
+function endSelect(cut) {
+  cv.classList.remove('drawing'); delete cv.dataset.sel; $('toolHint').textContent = '';
+  const t0 = selT; selT = null; selX = null;
+  if (!cut || t0 == null) { cs.setData(seriesData(bars)); draw(); return; }
+  const i = allBars.findIndex((b) => b.t === t0);
+  startReplayAt(i + 1);
+}
+cv.addEventListener('pointerdown', (e) => { if (cv.dataset.sel) { e.preventDefault(); e.stopPropagation(); cv.setPointerCapture(e.pointerId); moveSel(pos(e)[0]); } }, true);
+cv.addEventListener('pointermove', (e) => { if (cv.dataset.sel) { e.stopPropagation(); moveSel(pos(e)[0]); } }, true);
+cv.addEventListener('pointerup', (e) => { if (cv.dataset.sel) { e.stopPropagation(); endSelect(true); } }, true);
 $('replayBtn').addEventListener('click', () => {
-  if (replay) { stopReplay(); return; }
-  setTool('');
-  startReplayAt(Math.round(allBars.length * 0.35));
-  chart.timeScale().scrollToRealTime();
+  if (replay || cv.dataset.sel) { if (cv.dataset.sel) endSelect(false); stopReplay(); return; }
+  beginSelect();
 });
+$('rpSelect').addEventListener('click', beginSelect);
+$('rpLive').addEventListener('click', () => stopReplay());
 $('rpPlay').addEventListener('click', playReplay);
 $('rpNext').addEventListener('click', () => { pauseReplay(); stepReplay(1); });
 $('rpBack').addEventListener('click', () => { pauseReplay(); stepReplay(-1); });

@@ -20,7 +20,7 @@ body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(saf
 .mono{font-family:ui-monospace,"SF Mono",Menlo,monospace}
 button,select,input{font:inherit;color:inherit}
 button{cursor:pointer}
-header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:10px 14px;border-bottom:1px solid var(--line)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 10px;padding:10px 14px;border-bottom:1px solid var(--line)}
 .sym b{font-size:19px;display:block;line-height:1.1}.sym span{font-size:12px;color:var(--mute)}
 #price{font-size:26px}#chg{font-size:14px;font-weight:600}
 .tfs{display:flex;gap:5px}
@@ -129,18 +129,20 @@ dialog::backdrop{background:#000a}
 <main>
   <div id="chartWrap">
    <div id="chartArea">
-    <div id="legend"><span>SnR Gold v10.1 · app v9</span><span class="ema">EMA50</span><span id="zLegend"></span><span id="zoneNote"></span></div>
+    <div id="legend"><span>SnR Gold v10.1 · app v10</span><span class="ema">EMA50</span><span id="zLegend"></span><span id="zoneNote"></span></div>
     <div id="chart"></div>
     <canvas id="overlay"></canvas>
     <div id="ring" role="menu" aria-label="Quick menu"></div>
    </div>
    <div id="replayBar" hidden>
+    <button class="tool" id="rpSelect" aria-label="Choose start bar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 4v16"/><path d="M19 12H9"/><path d="M13 8l-4 4 4 4"/></svg><span class="lbl">Select bar</span></button>
     <button class="tool" id="rpRestart" aria-label="Back to start">⏮</button>
     <button class="tool" id="rpBack" aria-label="One candle back">◀</button>
     <button class="tool" id="rpPlay" aria-label="Play" style="min-width:64px;background:#2d5bd7;border-color:#2d5bd7;color:#fff">▶</button>
     <button class="tool" id="rpNext" aria-label="One candle forward">▶|</button>
     <button class="tool" id="rpSpeed" aria-label="Speed">2×</button>
-    <button class="tool" id="rpExit" style="margin-left:auto">Exit replay</button>
+    <button class="tool" id="rpLive" aria-label="Jump to real time" style="margin-left:auto"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 5l7 7-7 7z"/><path d="M15 5v14M19 5v14"/></svg><span class="lbl">Live</span></button>
+    <button class="tool" id="rpExit" aria-label="Exit replay">✕</button>
     <div class="seekRow"><span id="rpInfo" class="small mono"></span><input id="rpSeek" type="range" aria-label="Replay position"><span id="rpEnd" class="small mono"></span></div>
    </div>
    <div id="tools" role="toolbar" aria-label="Drawing tools">
@@ -209,8 +211,8 @@ dialog::backdrop{background:#000a}
   </form>
 </dialog>
 
-<script src="lightweight-charts.standalone.production.js?v=9"></script>
-<script src="engine.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="lightweight-charts.standalone.production.js?v=10"></script>
+<script src="engine.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

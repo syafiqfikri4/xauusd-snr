@@ -1071,5 +1071,5 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && co
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 markTf();
 sizeCanvas();
-if (location.hash === '#demo') { demo = true; loadAll(); } else if (S.src === 'binance' || token) loadAll(); else openSettings();
+if (location.hash === '#binance') { S.src = 'binance'; save(); history.replaceState(null, '', location.pathname); loadAll(); } else if (location.hash === '#demo') { demo = true; loadAll(); } else if (S.src === 'binance' || token) loadAll(); else openSettings();
 }

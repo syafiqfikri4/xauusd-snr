@@ -31,10 +31,10 @@ let pollTimer = null, htfTimer = null, busy = false, errCount = 0;
 const LWC = window.LightweightCharts;
 const chart = LWC.createChart($('chart'), {
   autoSize: true,
-  layout: { background: { type: 'solid', color: '#0e1320' }, textColor: '#9aa4b6', fontSize: 12 },
-  grid: { vertLines: { color: '#161d2b' }, horzLines: { color: '#161d2b' } },
-  rightPriceScale: { borderColor: '#222b3d' },
-  timeScale: { borderColor: '#222b3d', timeVisible: true, secondsVisible: false, rightOffset: 8 },
+  layout: { background: { type: 'solid', color: '#000000' }, textColor: '#9e9e9e', fontSize: 12 },
+  grid: { vertLines: { color: '#141414' }, horzLines: { color: '#141414' } },
+  rightPriceScale: { borderColor: '#262626' },
+  timeScale: { borderColor: '#262626', timeVisible: true, secondsVisible: false, rightOffset: 8 },
   crosshair: { mode: 0 },
   localization: { priceFormatter: (p) => p.toFixed(2) },
 });
@@ -562,7 +562,7 @@ function merge(old, nu) {
 }
 
 async function loadAll() {
-  if (!token && !demo) { status('Not connected', '#9aa4b6'); openSettings(); return; }
+  if (!token && !demo) { status('Not connected', '#9e9e9e'); openSettings(); return; }
   clearTimers(); busy = true; firstRun = true; seenSig = new Set();
   status('Loading…', '#f5b041'); msg('');
   try {
@@ -630,7 +630,7 @@ function renderSpeed() {
   const normal = cnt ? sum / cnt : 0;
   const d5 = ch(5), per5 = Math.abs(d5) / 5;
   const ratio = normal > 0 ? per5 / normal : 0;
-  const lvl = ratio < 0.6 ? ['Slow', '#5b6b85'] : ratio < 1.3 ? ['Normal', '#1f8f84'] : ratio < 2.2 ? ['Fast', '#b9770e'] : ['Very fast', '#c0392b'];
+  const lvl = ratio < 0.6 ? ['Slow', '#555555'] : ratio < 1.3 ? ['Normal', '#1f8f84'] : ratio < 2.2 ? ['Fast', '#b9770e'] : ['Very fast', '#c0392b'];
   const arrow = d5 > 0 ? '▲' : d5 < 0 ? '▼' : '';
   $('spdTag').textContent = lvl[0].toUpperCase() + ' ' + arrow + ' ' + ratio.toFixed(1) + '×';
   $('spdTag').style.background = lvl[1];
@@ -639,11 +639,11 @@ function renderSpeed() {
   const sc = normal > 0 ? (0.65 * (d5 / 5) + 0.35 * (isNaN(per15) ? 0 : per15)) / normal : 0;
   const score = Math.max(-100, Math.min(100, sc / 2.5 * 100));
   $('needle').style.transform = 'rotate(' + (score * 0.9) + 'deg)';
-  const mom = score <= -60 ? ['Strong sell momentum', '#ff8a87'] : score <= -20 ? ['Sell momentum', '#ff8a87'] : score < 20 ? ['Flat / no momentum', '#9aa4b6'] : score < 60 ? ['Buy momentum', '#4cc9b0'] : ['Strong buy momentum', '#4cc9b0'];
+  const mom = score <= -60 ? ['Strong sell momentum', '#ff8a87'] : score <= -20 ? ['Sell momentum', '#ff8a87'] : score < 20 ? ['Flat / no momentum', '#9e9e9e'] : score < 60 ? ['Buy momentum', '#4cc9b0'] : ['Strong buy momentum', '#4cc9b0'];
   $('momTxt').textContent = mom[0]; $('momTxt').style.color = mom[1];
   $('momSub').textContent = 'Score ' + (score > 0 ? '+' : '') + Math.round(score) + ' · speed ' + ratio.toFixed(1) + '× normal';
   $('spdMini').textContent = 'Speed: ' + lvl[0] + ' ' + arrow;
-  $('spdMini').style.color = lvl[1] === '#5b6b85' ? '#9aa4b6' : lvl[1];
+  $('spdMini').style.color = lvl[1] === '#555555' ? '#9e9e9e' : lvl[1];
   const row = (lab, k) => {
     const d = ch(k); if (isNaN(d)) return '';
     const pp = d / pip;

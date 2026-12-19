@@ -316,7 +316,7 @@
       }
     }
     // trendlines + small S/R bars on the chart timeframe (same rules as the Pine script)
-    const tlLen = s.tlLen || 5, tlLook = s.tlLook || 300, tlNum = s.tlNum || 3;
+    const tlLen = s.tlLen || 5, tlLook = s.tlLook || 300, tlNum = s.tlNum != null ? s.tlNum : 3;
     const phs = [], pls = [], srBars = [];
     for (let i = 0; i < chart.length; i++) {
       const ph = pivot(chart, i, tlLen, true), pl = pivot(chart, i, tlLen, false), a = atrC[i] || 0;
@@ -340,7 +340,7 @@
       }
       return cand.slice(-tlNum).map((c) => {
         const [ax, ay] = pts[c.a], bx = pts[c.bk][0];
-        let ex = lastI + 5, broken = false;
+        let ex = lastI + (s.tlExt != null ? s.tlExt : 5), broken = false;
         for (let x = bx + 1; x <= lastI; x++) {
           const lv = ay + c.sl * (x - ax), c0 = chart[x].c;
           if (up ? c0 < lv - atrL * 0.3 : c0 > lv + atrL * 0.3) { ex = x; broken = true; break; }

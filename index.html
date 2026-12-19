@@ -75,6 +75,10 @@ body.fs #chartArea{flex:1!important;height:auto!important}
 #overlay{position:absolute;inset:0;pointer-events:none;z-index:2;touch-action:none}
 #overlay.drawing{pointer-events:auto;cursor:crosshair}
 #legend{position:absolute;left:10px;top:6px;z-index:3;font:400 13px -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif;color:#D1D4DC;display:flex;flex-direction:column;gap:2px;pointer-events:none}
+#indOpen{pointer-events:auto;width:30px;height:26px;border-radius:6px;border:1px solid #434651;background:rgba(19,23,34,.8);color:#D1D4DC;display:inline-grid;place-items:center;padding:0;vertical-align:middle;margin-left:4px}
+.chk{flex-direction:row!important;align-items:center;justify-content:space-between;color:var(--ink)!important;font-size:15px!important;padding:6px 2px}
+.chk input{width:24px;height:24px!important;accent-color:#2962FF}
+.dlg h3{margin:6px 0 0;font-size:13px;color:#787B86;text-transform:uppercase;letter-spacing:.05em}
 #legend .lg1{font-size:15px}#legend .lg3{color:#B2B5BE}#legend .ver{color:#787B86;font-size:11px;margin-left:6px}
 #legend .ema{color:#6f9cff}
 #zoneNote{color:var(--amb)}
@@ -147,7 +151,7 @@ dialog::backdrop{background:#000a}
 <main>
   <div id="chartWrap">
    <div id="chartArea">
-    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <span class="ver">app v19</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
+    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <button id="indOpen" aria-label="Indicator settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">app v20</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
     <canvas id="gridCv"></canvas>
     <div id="chart"></div>
     <button id="fsBtn" aria-label="Full screen chart"></button>
@@ -176,6 +180,7 @@ dialog::backdrop{background:#000a}
     <button class="sw" data-col="#6f9cff" style="background:#6f9cff" aria-label="Blue"></button>
     <button class="sw" data-col="#ff6b6b" style="background:#ff6b6b" aria-label="Red"></button>
     <span class="sep"></span>
+    <button class="tool" id="indBtn" aria-label="Indicator settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 17l5-6 4 4 8-9"/><circle cx="19" cy="18" r="2.5"/></svg><span class="lbl">Indicator</span></button>
     <button class="tool" id="replayBtn" aria-label="Replay"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg><span class="lbl">Replay</span></button>
     <button class="tool" id="gridBtn" aria-label="Grid size"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16"/></svg><span class="lbl" id="gridLbl">Grid: Fine</span></button>
     <button class="tool" id="undoBtn" aria-label="Undo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span class="lbl">Undo</span></button>
@@ -216,15 +221,7 @@ dialog::backdrop{background:#000a}
     <label>OANDA API token<input id="sToken" type="password" autocomplete="off" placeholder="Paste your token here"></label>
     <div class="grid2">
       <label>Account<select id="sEnv"><option value="practice">Demo (practice)</option><option value="live">Live</option></select></label>
-      <label>Signals to show<select id="sRisk"><option value="2">Low + Med + High</option><option value="1">Low + Med</option><option value="0">Low only</option></select></label>
-      <label>Account balance (USD)<input id="sBal" type="number" inputmode="decimal" min="1"></label>
-      <label>Risk per trade (%)<input id="sRiskPct" type="number" inputmode="decimal" step="0.1" min="0.1"></label>
-      <label>Max open trades<input id="sMaxOpen" type="number" inputmode="numeric" min="1" max="10"></label>
-      <label>Exit mode<select id="sExit"><option>High win rate</option><option>Standard</option></select></label>
-      <label>Spread + slippage (USD)<input id="sSpread" type="number" inputmode="decimal" step="0.05" min="0"></label>
       <label>Chart background<select id="sBg"><option value="tv">TradingView (dark blue)</option><option value="black">Black</option></select></label>
-      <label>Info box on chart<select id="sTables"><option value="1">Show</option><option value="0">Hide</option></select></label>
-      <label>Zones shown per side<input id="sNShow" type="number" inputmode="numeric" min="1" max="5"></label>
     </div>
     <label>Proxy (leave empty if not needed)<input id="sProxy" type="url" placeholder="https://nama.workers.dev"></label>
     <div class="btns">
@@ -234,8 +231,41 @@ dialog::backdrop{background:#000a}
   </form>
 </dialog>
 
-<script src="lightweight-charts.standalone.production.js?v=19"></script>
-<script src="engine.js?v=19"></script>
-<script src="app.js?v=19"></script>
+<dialog id="indDlg">
+  <form class="dlg" id="indForm" method="dialog">
+    <h2>SnR Gold v10.1</h2>
+    <h3>Inputs</h3>
+    <div class="grid2">
+      <label>Mode<select id="iMode"><option value="Scalping">Scalping (H1 + M15 zones)</option><option value="Intraday">Intraday (H4 + H1 zones)</option><option value="Swing">Swing (D1 + H4 zones)</option></select></label>
+        <label>Signals to show<select id="sRisk"><option value="2">Low + Med + High</option><option value="1">Low + Med</option><option value="0">Low only</option></select></label>
+        <label>Zones shown per side<input id="sNShow" type="number" inputmode="numeric" min="1" max="5"></label>
+        <label>Exit mode<select id="sExit"><option>High win rate</option><option>Standard</option></select></label>
+        <label>Max open trades<input id="sMaxOpen" type="number" inputmode="numeric" min="1" max="10"></label>
+        <label>Spread + slippage (USD)<input id="sSpread" type="number" inputmode="decimal" step="0.05" min="0"></label>
+      <label>Trendlines to show<input id="iTlNum" type="number" inputmode="numeric" min="0" max="10"></label>
+      <label>Trendline length past last bar (bars)<input id="iTlExt" type="number" inputmode="numeric" min="0" max="300"></label>
+    </div>
+    <h3>Lot size</h3>
+    <div class="grid2">
+        <label>Account balance (USD)<input id="sBal" type="number" inputmode="decimal" min="1"></label>
+        <label>Risk per trade (%)<input id="sRiskPct" type="number" inputmode="decimal" step="0.1" min="0.1"></label>
+    </div>
+    <h3>Style</h3>
+    <label class="chk">Zones<input type="checkbox" id="i_shZones"></label>
+    <label class="chk">Entry / SL / TP lines<input type="checkbox" id="i_shLines"></label>
+    <label class="chk">Trendlines<input type="checkbox" id="i_shTL"></label>
+    <label class="chk">S/R bars<input type="checkbox" id="i_shSR"></label>
+    <label class="chk">Info box (top right)<input type="checkbox" id="i_tables"></label>
+    <div class="btns">
+      <button type="button" class="btn" id="indDefaults">Defaults</button>
+      <button type="button" class="btn" id="indCancel">Cancel</button>
+      <button type="submit" class="btn pri">Ok</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="lightweight-charts.standalone.production.js?v=20"></script>
+<script src="engine.js?v=20"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>

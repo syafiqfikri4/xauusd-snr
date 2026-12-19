@@ -11,7 +11,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0, sideW: 0, bg: 'tv', tables: true, src: 'oanda' }, store.get('snr.settings', {}));
+let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0, sideW: 0, bg: 'tv', tables: true, src: 'oanda', tlNum: 3, tlExt: 30, shZones: true, shSR: true, shTL: true, shLines: true }, store.get('snr.settings', {}));
 let token = store.get('snr.token', '');
 let demo = false;
 const save = () => store.set('snr.settings', S);
@@ -182,14 +182,14 @@ function drawIndicator(ts, right, h) {
   const Y = (p) => cs.priceToCoordinate(p);
   // small S/R bars at swing highs / lows
   ctx.lineWidth = 3; ctx.setLineDash([]);
-  for (const b of res.srBars) {
+  for (const b of (S.shSR ? res.srBars : [])) {
     const x1 = X(b.i - 1), x2 = X(b.i + 1), y = Y(b.y);
     if (x1 == null || x2 == null || y == null || x2 < 0 || x1 > right) continue;
     ctx.strokeStyle = rgba(b.up ? TV.teal : TV.red, 0.9);
     ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
   }
   // trendlines
-  for (const l of res.tlines) {
+  for (const l of (S.shTL ? res.tlines : [])) {
     const x1 = X(l.x1), x2 = X(l.x2), y1 = Y(l.y1), y2 = Y(l.y2);
     if ([x1, x2, y1, y2].some((v) => v == null)) continue;
     const c = l.up ? TV.teal : TV.red;
@@ -200,7 +200,7 @@ function drawIndicator(ts, right, h) {
   // zones: box from the swing candle, extended right; label right of the last bar
   const lastX = X(bars.length - 1) ?? right;
   const labY = [];
-  for (const z of res.zones) {
+  for (const z of (S.shZones ? res.zones : [])) {
     const y1 = Y(z.hi), y2 = Y(z.lo);
     if (y1 == null || y2 == null) continue;
     const bt = barTimeAtOrAfter(z.t1);
@@ -233,7 +233,7 @@ function drawIndicator(ts, right, h) {
       ctx.fillText((s.side === 1 ? 'Support ' : 'Resistance ') + s.zoneTf + ' | ' + s.risk, xb + 3, zy1 + 11);
     }
     const ln = (p, col, dash) => { const y = Y(p); if (y == null) return; ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash(dash ? [5, 4] : []); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x2, y); ctx.stroke(); };
-    ln(s.en, TV.yellow, false); ln(s.sl, TV.red, true); ln(s.tp1, TV.lime, true); ln(s.tp2, TV.green, true);
+    if (S.shLines) { ln(s.en, TV.yellow, false); ln(s.sl, TV.red, true); ln(s.tp1, TV.lime, true); ln(s.tp2, TV.green, true); }
     ctx.setLineDash([]);
     // triangle marker like Pine plotshape (triangleup below bar / triangledown above bar)
     const b = bars[s.i];
@@ -250,7 +250,7 @@ function drawIndicator(ts, right, h) {
         }
       }
     }
-    if (s === last) {
+    if (s === last && S.shLines) {
       tag(x2, Y(s.en), 'ENTRY ' + s.en.toFixed(2), TV.yellow, '#000', 'left');
       tag(x2, Y(s.sl), 'SL ' + s.sl.toFixed(2), TV.red, '#fff', 'left');
       tag(x2, Y(s.tp1), 'TP1 ' + s.tp1.toFixed(2), TV.lime, '#000', 'left');
@@ -595,12 +595,12 @@ $('ring').addEventListener('click', (e) => {
 for (const ev of ['pointerdown', 'touchstart', 'mousedown']) $('ring').addEventListener(ev, (e) => e.stopPropagation());
 let tapStart = null;
 $('chartArea').addEventListener('pointerdown', (e) => {
-  if ($('ring').contains(e.target) || e.target.closest('#fsBtn')) return;
+  if ($('ring').contains(e.target) || e.target.closest('#fsBtn, #indOpen')) return;
   tapStart = { x: e.clientX, y: e.clientY, t: Date.now(), wasOpen: !!ringAt, blocked: !!drag || !!tool };
 }, { capture: true });
 $('chartArea').addEventListener('pointerup', (e) => {
   const s = tapStart; tapStart = null;
-  if (!s || s.blocked || cv.dataset.sel || $('ring').contains(e.target) || e.target.closest('#fsBtn')) return;
+  if (!s || s.blocked || cv.dataset.sel || $('ring').contains(e.target) || e.target.closest('#fsBtn, #indOpen')) return;
   if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8 || Date.now() - s.t > 400) { if (s.wasOpen) closeRing(); return; }
   if (s.wasOpen) { closeRing(); return; }
   const r = $('chartArea').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -927,7 +927,7 @@ function renderSpeed() {
 function compute(initial) {
   const closed = bars.filter((b) => b.done !== false);
   lastClosedT = closed.length ? closed[closed.length - 1].t : 0;
-  res = SnR.run(closed, S.tf, htf, { mode: S.mode, showRisk: +S.showRisk, acctBal: +S.acctBal, riskPct: +S.riskPct, maxOpen: +S.maxOpen, exitMode: S.exitMode, spreadUsd: +S.spreadUsd, nShow: +S.nShow });
+  res = SnR.run(closed, S.tf, htf, { mode: S.mode, showRisk: +S.showRisk, acctBal: +S.acctBal, riskPct: +S.riskPct, maxOpen: +S.maxOpen, exitMode: S.exitMode, spreadUsd: +S.spreadUsd, nShow: +S.nShow, tlNum: +S.tlNum, tlExt: +S.tlExt });
   cs.setData(seriesData(bars));
   emaS.setData(closed.map((b, i) => (isNaN(res.ema[i]) ? null : { time: b.t + OFF, value: res.ema[i] })).filter(Boolean));
   const lastSig = res.signals[res.signals.length - 1];
@@ -1049,18 +1049,44 @@ $('chartType').addEventListener('change', (e) => {
 });
 $('mode').value = S.mode;
 $('mode').addEventListener('change', (e) => { S.mode = e.target.value; save(); loadAll(); });
+for (const ev of ['pointerdown', 'pointerup', 'touchstart', 'mousedown']) $('indOpen').addEventListener(ev, (e) => e.stopPropagation());
 
+const IND_DEF = { mode: 'Scalping', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, tables: true, tlNum: 3, tlExt: 30, shZones: true, shSR: true, shTL: true, shLines: true };
+function fillInd() {
+  $('iMode').value = S.mode; $('iTlNum').value = S.tlNum; $('iTlExt').value = S.tlExt;
+  for (const k of ['shZones', 'shSR', 'shTL', 'shLines']) $('i_' + k).checked = !!S[k];
+  $('i_tables').checked = !!S.tables;
+}
+function openInd() {
+  $('sRisk').value = String(S.showRisk); $('sBal').value = S.acctBal; $('sRiskPct').value = S.riskPct; $('sMaxOpen').value = S.maxOpen;
+  $('sExit').value = S.exitMode; $('sSpread').value = S.spreadUsd; $('sNShow').value = S.nShow; fillInd();
+  if (!$('indDlg').open) $('indDlg').showModal();
+}
+function readInd() {
+  const oldMode = S.mode;
+  Object.assign(S, { showRisk: +$('sRisk').value, acctBal: +$('sBal').value || 1000, riskPct: +$('sRiskPct').value || 1,
+    maxOpen: Math.max(1, Math.min(10, +$('sMaxOpen').value || 5)), exitMode: $('sExit').value, spreadUsd: +$('sSpread').value || 0,
+    nShow: Math.max(1, Math.min(5, +$('sNShow').value || 2)), mode: $('iMode').value,
+    tlNum: Math.max(0, Math.min(10, Math.round(+$('iTlNum').value))), tlExt: Math.max(0, Math.min(300, Math.round(+$('iTlExt').value))),
+    shZones: $('i_shZones').checked, shSR: $('i_shSR').checked, shTL: $('i_shTL').checked, shLines: $('i_shLines').checked, tables: $('i_tables').checked });
+  save(); $('mode').value = S.mode;
+  if (S.mode !== oldMode) loadAll(); else if (bars.length) { compute(false); draw(); }
+}
+$('indForm').addEventListener('submit', (e) => { e.preventDefault(); readInd(); $('indDlg').close(); });
+$('indCancel').addEventListener('click', () => $('indDlg').close());
+$('indDefaults').addEventListener('click', () => {
+  $('sRisk').value = '2'; $('sBal').value = 1000; $('sRiskPct').value = 1; $('sMaxOpen').value = 5; $('sExit').value = 'High win rate'; $('sSpread').value = 0.3; $('sNShow').value = 2;
+  const keep = Object.assign({}, S); Object.assign(S, IND_DEF, { mode: S.mode }); fillInd(); Object.assign(S, keep);
+});
+$('indOpen').addEventListener('click', openInd);
+$('indBtn').addEventListener('click', openInd);
 function openSettings() {
-  $('sToken').value = token; $('sEnv').value = S.env; $('sRisk').value = String(S.showRisk);
-  $('sBal').value = S.acctBal; $('sRiskPct').value = S.riskPct; $('sMaxOpen').value = S.maxOpen;
-  $('sExit').value = S.exitMode; $('sSpread').value = S.spreadUsd; $('sNShow').value = S.nShow; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sSrc').value = S.src; $('sTables').value = S.tables ? '1' : '0';
+  $('sToken').value = token; $('sEnv').value = S.env; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sSrc').value = S.src;
   if (!$('setDlg').open) $('setDlg').showModal();
 }
 function readSettings() {
   token = $('sToken').value.trim(); store.set('snr.token', token);
-  Object.assign(S, { env: $('sEnv').value, showRisk: +$('sRisk').value, acctBal: +$('sBal').value || 1000, riskPct: +$('sRiskPct').value || 1,
-    maxOpen: Math.max(1, Math.min(10, +$('sMaxOpen').value || 5)), exitMode: $('sExit').value, spreadUsd: +$('sSpread').value || 0,
-    nShow: Math.max(1, Math.min(5, +$('sNShow').value || 2)), proxy: $('sProxy').value.trim(), bg: $('sBg').value, src: $('sSrc').value, tables: $('sTables').value === '1' });
+  Object.assign(S, { env: $('sEnv').value, proxy: $('sProxy').value.trim(), bg: $('sBg').value, src: $('sSrc').value });
   save(); applyTheme();
 }
 $('openSet').addEventListener('click', openSettings);

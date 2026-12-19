@@ -11,7 +11,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0, sideW: 0 }, store.get('snr.settings', {}));
+let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0, sideW: 0, bg: 'tv', tables: true }, store.get('snr.settings', {}));
 let token = store.get('snr.token', '');
 let demo = false;
 const save = () => store.set('snr.settings', S);
@@ -28,14 +28,19 @@ let firstRun = true;
 let pollTimer = null, htfTimer = null, busy = false, errCount = 0;
 
 // ---------- chart ----------
+// TradingView dark theme colours (as on the TradingView iPad app); 'black' keeps the old black background
+const THEMES = { tv: { bg: '#131722', text: '#B2B5BE', border: '#2A2E39', grid: '42,46,57', ga: 1 }, black: { bg: '#000000', text: '#9e9e9e', border: '#262626', grid: '255,255,255', ga: 0.08 } };
+const TH = () => THEMES[S.bg] || THEMES.tv;
+const FONT = '-apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif';
+const F = (px, wt) => (wt || 400) + ' ' + px + 'px ' + FONT;
 const LWC = window.LightweightCharts;
 const chart = LWC.createChart($('chart'), {
   autoSize: true,
-  layout: { background: { type: 'solid', color: 'rgba(0,0,0,0)' }, textColor: '#9e9e9e', fontSize: 12, fontFamily: '-apple-system,BlinkMacSystemFont,system-ui,sans-serif', attributionLogo: false },
+  layout: { background: { type: 'solid', color: 'rgba(0,0,0,0)' }, textColor: TH().text, fontSize: 12, fontFamily: FONT, attributionLogo: false },
   grid: { vertLines: { visible: false }, horzLines: { visible: false } },
-  rightPriceScale: { borderColor: '#262626' },
-  timeScale: { borderColor: '#262626', timeVisible: true, secondsVisible: false, rightOffset: 30 },
-  crosshair: { mode: 0 },
+  rightPriceScale: { borderColor: TH().border },
+  timeScale: { borderColor: TH().border, timeVisible: true, secondsVisible: false, rightOffset: 30 },
+  crosshair: { mode: 0, vertLine: { color: '#758696', labelBackgroundColor: '#2A2E39' }, horzLine: { color: '#758696', labelBackgroundColor: '#2A2E39' } },
   localization: { priceFormatter: (p) => p.toFixed(2) },
 });
 const PF = { type: 'price', precision: 2, minMove: 0.01 };
@@ -82,7 +87,7 @@ function sizeCanvas() {
 }
 // ---------- grid (own, finer than the library grid) ----------
 const gcv = $('gridCv'), gctx = gcv.getContext('2d');
-const GRID = { fine: { px: 34, a: 0.07, name: 'Fine' }, normal: { px: 70, a: 0.09, name: 'Normal' }, off: { px: 0, a: 0, name: 'Off' } };
+const GRID = { fine: { px: 34, a: 0.75, name: 'Fine' }, normal: { px: 70, a: 1, name: 'Normal' }, off: { px: 0, a: 0, name: 'Off' } };
 function niceStep(raw) {
   const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
@@ -94,7 +99,7 @@ function drawGrid() {
   const ts = chart.timeScale(), right = ts.width(), plotH = h - ts.height();
   const pTop = cs.coordinateToPrice(0), pBot = cs.coordinateToPrice(plotH);
   if (pTop == null || pBot == null || pTop <= pBot) return;
-  gctx.strokeStyle = 'rgba(255,255,255,' + g.a + ')'; gctx.lineWidth = 1; gctx.beginPath();
+  gctx.strokeStyle = 'rgba(' + TH().grid + ',' + (g.a * TH().ga) + ')'; gctx.lineWidth = 1; gctx.beginPath();
   const step = niceStep((pTop - pBot) * g.px / plotH);
   for (let p = Math.ceil(pBot / step) * step; p <= pTop; p += step) {
     const y = Math.round(cs.priceToCoordinate(p)) + 0.5; gctx.moveTo(0, y); gctx.lineTo(right, y);
@@ -120,12 +125,67 @@ function barTimeAtOrAfter(t) {
 const TV = { teal: '#089981', red: '#F23645', lime: '#00E676', orange: '#FF9800', yellow: '#FFEB3B', green: '#4CAF50' };
 const riskCol = (l) => (l === 0 ? TV.lime : l === 1 ? TV.orange : TV.red);
 const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
-function tag(x, y, txt, bg, fg, side) { // label box; side: 'left' = box starts at x, 'center'
-  ctx.font = '600 12px -apple-system,system-ui,sans-serif';
-  const w = ctx.measureText(txt).width + 10, hh = 17;
-  const lx = side === 'center' ? x - w / 2 : x;
-  ctx.fillStyle = bg; ctx.fillRect(lx, y - hh / 2, w, hh);
-  ctx.fillStyle = fg; ctx.fillText(txt, lx + 5, y + 4);
+function rrect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+// label like Pine's label.new: side 'left' = arrow points left at (x,y); 'up' = arrow points up at (x,y); 'down' = arrow points down at (x,y)
+function tag(x, y, txt, bg, fg, side) {
+  const lines = String(txt).split('\n');
+  ctx.font = F(11);
+  const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 8, hh = 4 + lines.length * 13, a = 5;
+  let bx, by;
+  if (side === 'left') { bx = x + a; by = y - hh / 2; } else if (side === 'up') { bx = x - w / 2; by = y + a; } else if (side === 'down') { bx = x - w / 2; by = y - a - hh; } else { bx = x - w / 2; by = y - hh / 2; }
+  ctx.fillStyle = bg; rrect(bx, by, w, hh, 3); ctx.fill();
+  ctx.beginPath();
+  if (side === 'left') { ctx.moveTo(x, y); ctx.lineTo(bx + 1, y - a); ctx.lineTo(bx + 1, y + a); }
+  else if (side === 'up') { ctx.moveTo(x, y); ctx.lineTo(x - a, by + 1); ctx.lineTo(x + a, by + 1); }
+  else if (side === 'down') { ctx.moveTo(x, y); ctx.lineTo(x - a, by + hh - 1); ctx.lineTo(x + a, by + hh - 1); }
+  ctx.fill();
+  ctx.fillStyle = fg; ctx.textAlign = 'center';
+  lines.forEach((l, i) => ctx.fillText(l, bx + w / 2, by + 12 + i * 13));
+  ctx.textAlign = 'left';
+}
+// tables on the chart, like the Pine tables (top right info, bottom right win rate)
+function drawTable(rows, x, y, alignRight, alignBottom) {
+  ctx.font = F(11);
+  const pad = 5, lh = 16, ncol = Math.max(...rows.map((r) => r.cells.length));
+  const colW = new Array(ncol).fill(0);
+  rows.forEach((r) => { if (r.cells.length === ncol) r.cells.forEach((c, i) => (colW[i] = Math.max(colW[i], ctx.measureText(c.t).width + 2 * pad + 6))); });
+  let W = colW.reduce((a, b) => a + b, 0);
+  rows.forEach((r) => { if (r.cells.length === 1) W = Math.max(W, ctx.measureText(r.cells[0].t).width + 2 * pad); });
+  const H = rows.length * lh + 4;
+  const X0 = alignRight ? x - W : x, Y0 = alignBottom ? y - H : y;
+  ctx.fillStyle = 'rgba(42,46,57,0.88)'; ctx.fillRect(X0, Y0, W, H);
+  rows.forEach((r, ri) => {
+    const yy = Y0 + 2 + ri * lh + 12;
+    if (r.cells.length === 1) { ctx.fillStyle = r.cells[0].c || '#D1D4DC'; ctx.textAlign = 'center'; ctx.fillText(r.cells[0].t, X0 + W / 2, yy); ctx.textAlign = 'left'; return; }
+    let xx = X0;
+    r.cells.forEach((c, i) => {
+      ctx.fillStyle = c.c || '#D1D4DC';
+      if (i === 0) ctx.fillText(c.t, xx + pad, yy); else { ctx.textAlign = 'center'; ctx.fillText(c.t, xx + colW[i] / 2, yy); ctx.textAlign = 'left'; }
+      xx += colW[i];
+    });
+  });
+  return H;
+}
+function drawTables(right, plotH) {
+  if (!S.tables || !res) return;
+  const I = res.info, T = res.tot, D = res.days, W = res.weeks;
+  const pc = (w, n) => (n ? Math.round(w * 100 / n) + '%' : '-');
+  const up = I.upNow;
+  drawTable([
+    { cells: [{ t: 'SnR Gold v10.1 | ' + S.mode + ' | zones ' + I.nmA + (I.bOn ? ' + ' + I.nmB : '') + ' | exit: ' + S.exitMode, c: '#FFFFFF' }] },
+    { cells: [{ t: up ? 'Trend: up (above EMA50). BUY = lower risk' : 'Trend: down (below EMA50). SELL = lower risk', c: up ? TV.lime : TV.red }] },
+    { cells: [{ t: I.inZone ? 'IN ZONE: watch for a rejection candle' : 'Waiting for price to reach a zone', c: I.inZone ? TV.yellow : '#B2B5BE' }] },
+    { cells: [{ t: 'Open trades: ' + res.trades.length + ' | ' + (I.inSess ? 'in session' : 'out of session (higher risk)'), c: '#FFFFFF' }] },
+  ], right - 4, 4, true, false);
+  const rows = [{ cells: ['Malaysia time', 'Signals', 'Trades', 'Win%', 'Net R'].map((t) => ({ t, c: '#D1D4DC' })) }];
+  const nr = (r, n) => ({ t: n ? (r >= 0 ? '+' : '') + r.toFixed(1) : '-', c: n ? (r >= 0 ? TV.lime : TV.red) : '#B2B5BE' });
+  for (let i = D.length - 1; i >= 0; i--) { const d = D[i]; rows.push({ cells: [{ t: (i === D.length - 1 ? 'Today ' : '') + (d.key % 100) + '/' + (Math.floor(d.key / 100) % 100), c: '#B2B5BE' }, { t: String(d.s), c: '#B2B5BE' }, { t: String(d.n), c: '#B2B5BE' }, { t: pc(d.w, d.n), c: '#B2B5BE' }, nr(d.r, d.n)] }); }
+  for (let i = W.length - 1; i >= 0; i--) { const w = W[i]; rows.push({ cells: [{ t: i === W.length - 1 ? 'This week' : 'Week -' + (W.length - 1 - i), c: TV.yellow }, { t: String(w.s), c: TV.yellow }, { t: String(w.n), c: TV.yellow }, { t: pc(w.w, w.n), c: TV.yellow }, nr(w.r, w.n)] }); }
+  rows.push({ cells: [{ t: 'ALL ' + T.n + ' trades | win ' + pc(T.w, T.n) + ' | net ' + (T.r >= 0 ? '+' : '') + T.r.toFixed(1) + 'R | PF ' + (T.gl > 0 ? (T.gw / T.gl).toFixed(2) : '-'), c: TV.orange }] });
+  rows.push({ cells: [{ t: 'BUY ' + pc(T.buyW, T.buyN) + ' (' + T.buyN + ') | SELL ' + pc(T.sellW, T.sellN) + ' (' + T.sellN + ') | ' + I.nmA + ' zone ' + pc(T.aW, T.aN) + (I.bOn ? ' | ' + I.nmB + ' zone ' + pc(T.bW, T.bN) : ''), c: '#B2B5BE' }] });
+  rows.push({ cells: [{ t: 'Risk: ' + ['LOW', 'MED', 'HIGH'].map((k, i) => { const r = T.risk[i]; return k + ' ' + pc(r.w, r.n) + ' (' + r.n + ', ' + (r.r >= 0 ? '+' : '') + r.r.toFixed(1) + 'R)'; }).join(' | '), c: TV.yellow }] });
+  rows.push({ cells: [{ t: 'Win = reached TP1. Net R includes spread. Day/week = Malaysia time.', c: '#787B86' }] });
+  drawTable(rows, right - 4, plotH - 4, true, true);
 }
 function drawIndicator(ts, right, h) {
   const X = (i) => ts.logicalToCoordinate(i);
@@ -158,16 +218,16 @@ function drawIndicator(ts, right, h) {
     if (x == null) x = 0;
     const sup = z.side === 1, c = sup ? TV.teal : TV.red, hh = Math.max(2, y2 - y1);
     ctx.fillStyle = rgba(c, z.inZone ? 0.22 : 0.12); ctx.fillRect(x, y1, right - x, hh);
-    ctx.strokeStyle = rgba(c, 0.7); ctx.lineWidth = 1; ctx.setLineDash(z.flip > 0 ? [5, 4] : []);
+    ctx.strokeStyle = rgba(c, 0.8); ctx.lineWidth = 1; ctx.setLineDash(z.tf === res.info.nmA || z.flip > 0 ? [6, 5] : []);
     ctx.strokeRect(x + 0.5, y1 + 0.5, right - x - 1, hh - 1); ctx.setLineDash([]);
     // "start" marker at the swing candle
-    if (x > 0) tag(x - 14, z.kind === 1 ? y1 - 10 : y2 + 10, 'start', rgba(c, 0.85), '#fff', 'left');
-    ctx.font = '600 12px -apple-system,system-ui,sans-serif';
+    if (x > 0) { if (z.kind === 1) tag(x, y1, 'start', rgba(c, 0.85), '#fff', 'down'); else tag(x, y2, 'start', rgba(c, 0.85), '#fff', 'up'); }
+    ctx.font = F(11);
     ctx.fillStyle = riskCol(z.lvl);
     let ly = (y1 + y2) / 2 + 4;
     while (labY.some((u) => Math.abs(u - ly) < 14)) ly += sup ? 14 : -14;
     labY.push(ly);
-    ctx.fillText((sup ? 'Support ' : 'Resistance ') + z.tf + ' | ' + z.risk + ' risk', Math.min(lastX + 14, right - 175), ly);
+    ctx.fillText((sup ? 'Support ' : 'Resistance ') + z.tf + ' | ' + z.risk + ' risk', Math.min(lastX + 60, right - 240), ly);
   }
   // signals: zone box at the signal, short Entry/SL/TP lines (20 bars); price labels only on the latest
   const sigs = res.signals, last = sigs[sigs.length - 1];
@@ -179,12 +239,27 @@ function drawIndicator(ts, right, h) {
     if (zy1 != null && zy2 != null) {
       ctx.fillStyle = rgba(c, 0.18); ctx.fillRect(xb, zy1, x2 - xb, Math.max(2, zy2 - zy1));
       ctx.strokeStyle = rgba(c, 0.6); ctx.lineWidth = 1; ctx.strokeRect(xb + 0.5, zy1 + 0.5, x2 - xb - 1, Math.max(2, zy2 - zy1) - 1);
-      ctx.font = '600 12px -apple-system,system-ui,sans-serif'; ctx.fillStyle = c;
+      ctx.font = F(11); ctx.fillStyle = c;
       ctx.fillText((s.side === 1 ? 'Support ' : 'Resistance ') + s.zoneTf + ' | ' + s.risk, xb + 3, zy1 + 11);
     }
     const ln = (p, col, dash) => { const y = Y(p); if (y == null) return; ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash(dash ? [5, 4] : []); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x2, y); ctx.stroke(); };
     ln(s.en, TV.yellow, false); ln(s.sl, TV.red, true); ln(s.tp1, TV.lime, true); ln(s.tp2, TV.green, true);
     ctx.setLineDash([]);
+    // triangle marker like Pine plotshape (triangleup below bar / triangledown above bar)
+    const b = bars[s.i];
+    if (b) {
+      const buy = s.side === 1, ty = buy ? Y(b.l) + 6 : Y(b.h) - 6, sz = Math.max(5, Math.min(9, (X(s.i + 1) - x0) * 0.8));
+      if (ty != null) {
+        ctx.fillStyle = c; ctx.beginPath();
+        if (buy) { ctx.moveTo(x0, ty); ctx.lineTo(x0 - sz, ty + sz * 1.6); ctx.lineTo(x0 + sz, ty + sz * 1.6); }
+        else { ctx.moveTo(x0, ty); ctx.lineTo(x0 - sz, ty - sz * 1.6); ctx.lineTo(x0 + sz, ty - sz * 1.6); }
+        ctx.fill();
+        if (s === last) {
+          const txt = (buy ? 'BUY' : 'SELL') + (s.lim ? ' LIMIT' : '') + ' | ' + s.risk + ' risk\nEntry ' + s.en.toFixed(2) + (s.lim ? ' (limit)' : ' (now)') + '\nSL ' + Math.round(s.slPips) + 'p';
+          tag(x0, buy ? ty + sz * 1.6 + 2 : ty - sz * 1.6 - 2, txt, c, '#fff', buy ? 'up' : 'down');
+        }
+      }
+    }
     if (s === last) {
       tag(x2, Y(s.en), 'ENTRY ' + s.en.toFixed(2), TV.yellow, '#000', 'left');
       tag(x2, Y(s.sl), 'SL ' + s.sl.toFixed(2), TV.red, '#fff', 'left');
@@ -203,10 +278,11 @@ function draw() {
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, right, h); ctx.clip();
   if (res) drawIndicator(ts, right, h);
   drawShapes(right);
+  drawTables(right, h - ts.height());
   if (selX != null) {
     ctx.strokeStyle = '#2962ff'; ctx.lineWidth = 2; ctx.setLineDash([]);
     ctx.beginPath(); ctx.moveTo(selX, 0); ctx.lineTo(selX, h); ctx.stroke();
-    const lab = 'Re: ' + new Date((selT + OFF) * 1000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' }) + '  ' + tMy(selT).split(' ')[1]; ctx.font = '600 12px -apple-system,system-ui,sans-serif';
+    const lab = 'Re: ' + new Date((selT + OFF) * 1000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' }) + '  ' + tMy(selT).split(' ')[1]; ctx.font = F(11);
     const w2 = ctx.measureText(lab).width + 16, lx = Math.max(0, Math.min(right - w2, selX - w2 / 2));
     ctx.fillStyle = '#2962ff'; ctx.fillRect(lx, h - 26, w2, 24); ctx.fillStyle = '#fff'; ctx.fillText(lab, lx + 8, h - 9);
     ctx.font = '22px sans-serif'; ctx.fillText('✂', selX - 10, h / 2);
@@ -277,6 +353,14 @@ applySideW();
   const end = () => { if (on) { on = false; save(); } };
   bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
 })();
+function applyTheme() {
+  const t = TH();
+  $('chartArea').style.background = t.bg;
+  chart.applyOptions({ layout: { textColor: t.text }, rightPriceScale: { borderColor: t.border }, timeScale: { borderColor: t.border } });
+  $('lgTf').textContent = S.tf.replace('M', '').replace('H1', '60').replace('H4', '240');
+  draw();
+}
+applyTheme();
 function setGridLbl() { $('gridLbl').textContent = 'Grid: ' + (GRID[S.grid] || GRID.fine).name; }
 setGridLbl();
 $('gridBtn').addEventListener('click', () => { const o = ['fine', 'normal', 'off']; S.grid = o[(o.indexOf(S.grid) + 1) % 3]; save(); setGridLbl(); draw(); });
@@ -317,7 +401,7 @@ function drawShapes(right) {
     if (s.type === 'h') {
       if (g.y == null) continue;
       ctx.beginPath(); ctx.moveTo(0, g.y); ctx.lineTo(right, g.y); ctx.stroke();
-      ctx.font = '600 12px -apple-system,system-ui,sans-serif';
+      ctx.font = F(11);
       ctx.fillText(s.p1.toFixed(2), right - 60, g.y - 5);
     } else if (s.type === 't') {
       if ([g.x1, g.y1, g.x2, g.y2].some((v) => v == null)) continue;
@@ -356,7 +440,7 @@ function pipTag(s, cx, by, bars2) {
   const d = s.p2 - s.p1, pips = d / (S.pipUsd || 0.1);
   const nb = Math.round(Math.abs(s.t2 - s.t1) / tfSec());
   const txt = (d >= 0 ? '+' : '') + pips.toFixed(1) + ' pip  (' + (d >= 0 ? '+' : '') + d.toFixed(2) + ')' + (bars2 ? '  ·  ' + nb + ' bar' : '');
-  ctx.font = '600 12px -apple-system,system-ui,sans-serif';
+  ctx.font = F(11);
   const w = ctx.measureText(txt).width + 14;
   ctx.fillStyle = d >= 0 ? '#1f8f84' : '#c0392b';
   ctx.fillRect(cx - w / 2, by - 18, w, 22);
@@ -822,7 +906,7 @@ function compute(initial) {
   cs.setData(seriesData(bars));
   emaS.setData(closed.map((b, i) => (isNaN(res.ema[i]) ? null : { time: b.t + OFF, value: res.ema[i] })).filter(Boolean));
   const lastSig = res.signals[res.signals.length - 1];
-  cs.setMarkers(res.signals.slice(-150).map((s) => (s === lastSig ? {
+  cs.setMarkers([] && res.signals.slice(-150).map((s) => (s === lastSig ? {
     time: s.t + OFF, position: s.side === 1 ? 'belowBar' : 'aboveBar', shape: s.side === 1 ? 'arrowUp' : 'arrowDown', size: 1.4,
     color: s.side === 1 ? TV.teal : TV.red, text: (s.side === 1 ? 'BUY' : 'SELL') + (s.lim ? ' LIMIT' : '') + ' | ' + s.risk + ' risk',
   } : { time: s.t + OFF, position: s.side === 1 ? 'belowBar' : 'aboveBar', shape: s.side === 1 ? 'arrowUp' : 'arrowDown', size: 0.6, color: s.side === 1 ? TV.teal : TV.red })));
@@ -846,6 +930,8 @@ function updateLive() {
   const d = b.c - ago.c, pc = d / ago.c * 100;
   $('chg').textContent = (d >= 0 ? '+' : '') + d.toFixed(2) + ' (' + (d >= 0 ? '+' : '') + pc.toFixed(2) + '%)';
   $('chg').className = d >= 0 ? 'pos' : 'neg';
+  $('lgPrice').textContent = fmt(b.c) + '  ' + (d >= 0 ? '+' : '') + d.toFixed(2) + ' (' + (d >= 0 ? '+' : '') + pc.toFixed(2) + '%)';
+  $('lgPrice').style.color = d >= 0 ? TV.teal : TV.red;
   draw();
 }
 
@@ -928,7 +1014,7 @@ $('notif').addEventListener('change', async (e) => {
 });
 
 // ---------- controls ----------
-function markTf() { for (const b of $('tfs').children) b.classList.toggle('on', b.dataset.tf === S.tf); }
+function markTf() { for (const b of $('tfs').children) b.classList.toggle('on', b.dataset.tf === S.tf); if ($('lgTf')) $('lgTf').textContent = S.tf.replace('M', '').replace('H1', '60').replace('H4', '240'); }
 $('tfs').addEventListener('click', (e) => { const tf = e.target.dataset && e.target.dataset.tf; if (!tf || tf === S.tf) return; S.tf = tf; save(); markTf(); loadAll(); });
 $('chartType').value = S.chartType;
 $('chartType').addEventListener('change', (e) => {
@@ -942,15 +1028,15 @@ $('mode').addEventListener('change', (e) => { S.mode = e.target.value; save(); l
 function openSettings() {
   $('sToken').value = token; $('sEnv').value = S.env; $('sRisk').value = String(S.showRisk);
   $('sBal').value = S.acctBal; $('sRiskPct').value = S.riskPct; $('sMaxOpen').value = S.maxOpen;
-  $('sExit').value = S.exitMode; $('sSpread').value = S.spreadUsd; $('sNShow').value = S.nShow; $('sProxy').value = S.proxy;
+  $('sExit').value = S.exitMode; $('sSpread').value = S.spreadUsd; $('sNShow').value = S.nShow; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sTables').value = S.tables ? '1' : '0';
   if (!$('setDlg').open) $('setDlg').showModal();
 }
 function readSettings() {
   token = $('sToken').value.trim(); store.set('snr.token', token);
   Object.assign(S, { env: $('sEnv').value, showRisk: +$('sRisk').value, acctBal: +$('sBal').value || 1000, riskPct: +$('sRiskPct').value || 1,
     maxOpen: Math.max(1, Math.min(10, +$('sMaxOpen').value || 5)), exitMode: $('sExit').value, spreadUsd: +$('sSpread').value || 0,
-    nShow: Math.max(1, Math.min(5, +$('sNShow').value || 2)), proxy: $('sProxy').value.trim() });
-  save();
+    nShow: Math.max(1, Math.min(5, +$('sNShow').value || 2)), proxy: $('sProxy').value.trim(), bg: $('sBg').value, tables: $('sTables').value === '1' });
+  save(); applyTheme();
 }
 $('openSet').addEventListener('click', openSettings);
 $('setForm').addEventListener('submit', (e) => { e.preventDefault(); readSettings(); $('setDlg').close(); demo = !token; loadAll(); });

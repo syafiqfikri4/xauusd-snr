@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ms">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -93,17 +93,17 @@ dialog::backdrop{background:#000a}
 <body>
 <div id="banner" role="status" aria-live="polite"></div>
 <header>
-  <div class="sym"><span>Emas / Dolar AS</span><b>XAUUSD</b></div>
+  <div class="sym"><span>Gold / US Dollar</span><b>XAUUSD</b></div>
   <div><span id="price" class="mono">-</span> <span id="chg"></span></div>
   <div class="tfs" id="tfs">
     <button data-tf="M1">M1</button><button data-tf="M5">M5</button><button data-tf="M15">M15</button><button data-tf="H1">H1</button><button data-tf="H4">H4</button>
   </div>
-  <select id="mode" class="pill" aria-label="Mod">
-    <option value="Scalping">Mod: Scalping</option><option value="Intraday">Mod: Intraday</option><option value="Swing">Mod: Swing</option>
+  <select id="mode" class="pill" aria-label="Mode">
+    <option value="Scalping">Mode: Scalping</option><option value="Intraday">Mode: Intraday</option><option value="Swing">Mode: Swing</option>
   </select>
   <div class="right">
-    <div id="status"><span id="dot"></span><span id="statusTxt">Belum sambung</span></div>
-    <button class="iconbtn" id="openSet" aria-label="Tetapan"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    <div id="status"><span id="dot"></span><span id="statusTxt">Not connected</span></div>
+    <button class="iconbtn" id="openSet" aria-label="Settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>
 </header>
 <div id="msg"></div>
@@ -114,55 +114,55 @@ dialog::backdrop{background:#000a}
     <div id="chart"></div>
     <canvas id="overlay"></canvas>
    </div>
-   <div id="tools" role="toolbar" aria-label="Alat lukis">
-    <button class="tool on" data-tool="" aria-label="Kursor"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 3l14 8-6 2-2 6z"/></svg><span class="lbl">Kursor</span></button>
-    <button class="tool" data-tool="h" aria-label="Garis mendatar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h18"/><circle cx="12" cy="12" r="2"/></svg><span class="lbl">Mendatar</span></button>
-    <button class="tool" data-tool="t" aria-label="Garis trend"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19L20 5"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="5" r="2"/></svg><span class="lbl">Trend</span></button>
-    <button class="tool" data-tool="r" aria-label="Kotak zon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="7" width="16" height="10" rx="1"/></svg><span class="lbl">Kotak</span></button>
-    <button class="tool" data-tool="m" aria-label="Ukur pip"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v18"/><path d="M8 7l4-4 4 4"/><path d="M8 17l4 4 4-4"/></svg><span class="lbl">Ukur pip</span></button>
-    <button class="tool" data-tool="p" aria-label="Pensel"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg><span class="lbl">Pensel</span></button>
-    <button class="tool" data-tool="e" aria-label="Pemadam"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 4l5 5-10 10H6l-3-3z"/><path d="M11 19h10"/></svg><span class="lbl">Padam</span></button>
+   <div id="tools" role="toolbar" aria-label="Drawing tools">
+    <button class="tool on" data-tool="" aria-label="Cursor"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 3l14 8-6 2-2 6z"/></svg><span class="lbl">Cursor</span></button>
+    <button class="tool" data-tool="h" aria-label="Horizontal line"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h18"/><circle cx="12" cy="12" r="2"/></svg><span class="lbl">Horizontal</span></button>
+    <button class="tool" data-tool="t" aria-label="Trend line"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19L20 5"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="5" r="2"/></svg><span class="lbl">Trend</span></button>
+    <button class="tool" data-tool="r" aria-label="Rectangle"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="7" width="16" height="10" rx="1"/></svg><span class="lbl">Rectangle</span></button>
+    <button class="tool" data-tool="m" aria-label="Measure pips"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v18"/><path d="M8 7l4-4 4 4"/><path d="M8 17l4 4 4-4"/></svg><span class="lbl">Measure pips</span></button>
+    <button class="tool" data-tool="p" aria-label="Pencil"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg><span class="lbl">Pencil</span></button>
+    <button class="tool" data-tool="e" aria-label="Eraser"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 4l5 5-10 10H6l-3-3z"/><path d="M11 19h10"/></svg><span class="lbl">Erase</span></button>
     <span class="sep"></span>
-    <button class="sw on" data-col="#f5d142" style="background:#f5d142" aria-label="Warna kuning"></button>
-    <button class="sw" data-col="#ffffff" style="background:#ffffff" aria-label="Warna putih"></button>
-    <button class="sw" data-col="#6f9cff" style="background:#6f9cff" aria-label="Warna biru"></button>
-    <button class="sw" data-col="#ff6b6b" style="background:#ff6b6b" aria-label="Warna merah"></button>
+    <button class="sw on" data-col="#f5d142" style="background:#f5d142" aria-label="Yellow"></button>
+    <button class="sw" data-col="#ffffff" style="background:#ffffff" aria-label="White"></button>
+    <button class="sw" data-col="#6f9cff" style="background:#6f9cff" aria-label="Blue"></button>
+    <button class="sw" data-col="#ff6b6b" style="background:#ff6b6b" aria-label="Red"></button>
     <span class="sep"></span>
     <button class="tool" id="undoBtn" aria-label="Undo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span class="lbl">Undo</span></button>
-    <button class="tool" id="clearBtn" aria-label="Padam semua lukisan"><span>Padam semua</span></button>
+    <button class="tool" id="clearBtn" aria-label="Clear all drawings"><span>Clear all</span></button>
     <span id="toolHint" role="status"></span>
    </div>
   </div>
   <aside>
-    <div id="sigCard" class="card"><p class="small" style="margin:0">Belum ada signal.</p></div>
-    <div><h3 id="openH">Trade terbuka</h3><div id="openList"><p class="hint">Tiada.</p></div></div>
-    <div class="card"><h3>Win rate (waktu Malaysia)</h3><table id="stats"></table><p class="hint" id="statsNote" style="margin-top:6px"></p></div>
-    <div class="card"><h3>Sejarah signal</h3><div id="hist"></div></div>
-    <div class="card toggle"><label for="notif">Bunyi + notifikasi signal baru</label><input id="notif" type="checkbox"></div>
-    <p class="hint">Untuk pembelajaran sahaja, bukan nasihat kewangan. Cuba di akaun demo dahulu.</p>
-    <p class="hint">Carta: TradingView Lightweight Charts™, Copyright (c) 2024 TradingView, Inc. <a href="https://www.tradingview.com/" style="color:#8fb4ff">tradingview.com</a></p>
+    <div id="sigCard" class="card"><p class="small" style="margin:0">No signal yet.</p></div>
+    <div><h3 id="openH">Open trades</h3><div id="openList"><p class="hint">None.</p></div></div>
+    <div class="card"><h3>Win rate (Malaysia time)</h3><table id="stats"></table><p class="hint" id="statsNote" style="margin-top:6px"></p></div>
+    <div class="card"><h3>Signal history</h3><div id="hist"></div></div>
+    <div class="card toggle"><label for="notif">Sound + new signal notifications</label><input id="notif" type="checkbox"></div>
+    <p class="hint">Education only, not financial advice. Test on a demo account first.</p>
+    <p class="hint">Charts: TradingView Lightweight Charts™, Copyright (c) 2024 TradingView, Inc. <a href="https://www.tradingview.com/" style="color:#8fb4ff">tradingview.com</a></p>
   </aside>
 </main>
 
 <dialog id="setDlg">
   <form class="dlg" id="setForm" method="dialog">
-    <h2>Tetapan</h2>
-    <p class="hint">Token OANDA disimpan dalam peranti ini sahaja dan hanya dihantar ke OANDA.</p>
-    <label>Token API OANDA<input id="sToken" type="password" autocomplete="off" placeholder="Tampal token di sini"></label>
+    <h2>Settings</h2>
+    <p class="hint">Your OANDA token is stored on this device only and is sent only to OANDA.</p>
+    <label>OANDA API token<input id="sToken" type="password" autocomplete="off" placeholder="Paste your token here"></label>
     <div class="grid2">
-      <label>Akaun<select id="sEnv"><option value="practice">Demo (practice)</option><option value="live">Live</option></select></label>
-      <label>Signal ditunjuk<select id="sRisk"><option value="2">Low + Med + High</option><option value="1">Low + Med</option><option value="0">Low sahaja</option></select></label>
-      <label>Baki akaun (USD)<input id="sBal" type="number" inputmode="decimal" min="1"></label>
-      <label>Risiko setiap trade (%)<input id="sRiskPct" type="number" inputmode="decimal" step="0.1" min="0.1"></label>
-      <label>Max trade serentak<input id="sMaxOpen" type="number" inputmode="numeric" min="1" max="10"></label>
-      <label>Cara keluar<select id="sExit"><option>High win rate</option><option>Standard</option></select></label>
+      <label>Account<select id="sEnv"><option value="practice">Demo (practice)</option><option value="live">Live</option></select></label>
+      <label>Signals to show<select id="sRisk"><option value="2">Low + Med + High</option><option value="1">Low + Med</option><option value="0">Low only</option></select></label>
+      <label>Account balance (USD)<input id="sBal" type="number" inputmode="decimal" min="1"></label>
+      <label>Risk per trade (%)<input id="sRiskPct" type="number" inputmode="decimal" step="0.1" min="0.1"></label>
+      <label>Max open trades<input id="sMaxOpen" type="number" inputmode="numeric" min="1" max="10"></label>
+      <label>Exit mode<select id="sExit"><option>High win rate</option><option>Standard</option></select></label>
       <label>Spread + slippage (USD)<input id="sSpread" type="number" inputmode="decimal" step="0.05" min="0"></label>
-      <label>Zon ditunjuk setiap sisi<input id="sNShow" type="number" inputmode="numeric" min="1" max="5"></label>
+      <label>Zones shown per side<input id="sNShow" type="number" inputmode="numeric" min="1" max="5"></label>
     </div>
-    <label>Proxy (kosongkan jika tak perlu)<input id="sProxy" type="url" placeholder="https://nama.workers.dev"></label>
+    <label>Proxy (leave empty if not needed)<input id="sProxy" type="url" placeholder="https://nama.workers.dev"></label>
     <div class="btns">
-      <button type="button" class="btn" id="demoBtn">Cuba data contoh</button>
-      <button type="submit" class="btn pri" id="saveBtn">Simpan &amp; sambung</button>
+      <button type="button" class="btn" id="demoBtn">Try sample data</button>
+      <button type="submit" class="btn pri" id="saveBtn">Save &amp; connect</button>
     </div>
   </form>
 </dialog>

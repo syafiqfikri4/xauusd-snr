@@ -261,10 +261,10 @@
       const side = zb ? 1 : -1, z = zb || zs;
       const lvl = Math.min(side === 1 ? rkB : rkS, 2);
       const why = [];
-      if (z.src === 2) why.push('zon ' + nmB);
-      if (z.test > 0) why.push('zon pernah diuji');
-      if (!(side === 1 ? upOk : dnOk)) why.push('lawan EMA50');
-      if (!sess) why.push('luar sesi');
+      if (z.src === 2) why.push(nmB + ' zone');
+      if (z.test > 0) why.push('zone tested before');
+      if (!(side === 1 ? upOk : dnOk)) why.push('against EMA50');
+      if (!sess) why.push('out of session');
       const en = side === 1 ? Math.min(b.c, z.hi) : Math.max(b.c, z.lo);
       const lim = side === 1 ? en < b.c : en > b.c;
       let sl = side === 1 ? Math.min(b.l, z.lo) - s.slBufAtr * A : Math.max(b.h, z.hi) + s.slBufAtr * A;

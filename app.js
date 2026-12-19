@@ -79,7 +79,7 @@ function draw() {
     ctx.strokeRect(x + 0.5, y1 + 0.5, right - x - 1, Math.max(2, y2 - y1) - 1);
     ctx.setLineDash([]);
     ctx.fillStyle = `rgb(${col})`; ctx.fillRect(x, y1, 3, Math.max(2, y2 - y1));
-    const txt = (sup ? 'S' : 'R') + ' · ' + z.tf + ' · ' + z.risk + (z.test ? '' : ' · baru');
+    const txt = (sup ? 'S' : 'R') + ' · ' + z.tf + ' · ' + z.risk + (z.test ? '' : ' · fresh');
     ctx.font = '600 12px -apple-system,system-ui,sans-serif';
     const tw = ctx.measureText(txt).width;
     const lx = Math.max(x + 8, Math.min(right - tw - 14, x + 8));
@@ -92,6 +92,7 @@ function draw() {
     ctx.fillText(txt, lx, ly + 13);
   }
   drawShapes(right);
+  drawSel(right);
   ctx.restore();
 }
 chart.timeScale().subscribeVisibleLogicalRangeChange(() => requestAnimationFrame(draw));
@@ -139,8 +140,7 @@ function drawShapes(right) {
       if ([g.x1, g.y1, g.x2, g.y2].some((v) => v == null)) continue;
       pipTag(s, g.x2, g.y2 - 10, false);
       // extend to the right edge
-      const dx = g.x2 - g.x1, ex = dx > 0 ? right : g.x2, ey = dx > 0 ? g.y1 + (g.y2 - g.y1) * (right - g.x1) / dx : g.y2;
-      ctx.beginPath(); ctx.moveTo(g.x1, g.y1); ctx.lineTo(ex, ey); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(g.x1, g.y1); ctx.lineTo(g.x2, g.y2); ctx.stroke();
       for (const [x, y] of [[g.x1, g.y1], [g.x2, g.y2]]) { ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fill(); }
     } else if (s.type === 'r') {
       if ([g.x1, g.y1, g.x2, g.y2].some((v) => v == null)) continue;
@@ -161,6 +161,13 @@ function drawShapes(right) {
       ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const [x, y] of pts.slice(1)) ctx.lineTo(x, y); ctx.stroke();
     }
   }
+}
+function drawSel(right) {
+  const s = shapes[selI]; if (!s) return;
+  const g = shapeXY(s);
+  ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#2d5bd7'; ctx.lineWidth = 2;
+  const pts = s.type === 'h' ? [[right / 2, g.y]] : s.type === 'p' ? [] : [[g.x1, g.y1], [g.x2, g.y2]];
+  for (const [x, y] of pts) { if (x == null || y == null) continue; ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fill(); ctx.stroke(); }
 }
 function pipTag(s, cx, by, bars2) {
   const d = s.p2 - s.p1, pips = d / (S.pipUsd || 0.1);
@@ -185,7 +192,7 @@ function distTo(s, x, y) {
   const x1 = Math.min(g.x1, g.x2), x2 = Math.max(g.x1, g.x2), y1 = Math.min(g.y1, g.y2), y2 = Math.max(g.y1, g.y2);
   return x >= x1 && x <= x2 && y >= y1 && y <= y2 ? 0 : 1e9;
 }
-const HINTS = { h: 'Ketik pada carta untuk letak garis mendatar.', t: 'Sentuh titik pertama, seret ke titik kedua.', r: 'Sentuh satu bucu, seret ke bucu bertentangan. Tinggi kotak ditunjuk dalam pip.', m: 'Sentuh harga mula, seret ke harga akhir untuk kira pip.', p: 'Lukis bebas dengan jari atau Apple Pencil.', e: 'Ketik lukisan yang nak dipadam.' };
+const HINTS = { h: 'Tap the chart to place a horizontal line.', t: 'Touch the first point, drag to the second.', r: 'Touch one corner, drag to the opposite corner. Height is shown in pips.', m: 'Touch the start price, drag to the end price to count pips.', p: 'Draw freely with your finger or Apple Pencil.', e: 'Tap a drawing to erase it.' };
 function setTool(t) {
   tool = t;
   for (const b of $('tools').querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === t);
@@ -201,7 +208,7 @@ cv.addEventListener('pointerdown', (e) => {
   if (tool === 'e') {
     let bi = -1, bd = 14;
     shapes.forEach((s, i) => { const d = distTo(s, x, y); if (d < bd) { bd = d; bi = i; } });
-    if (bi >= 0) { shapes.splice(bi, 1); saveShapes(); draw(); }
+    if (bi >= 0) { shapes.splice(bi, 1); selI = -1; saveShapes(); draw(); }
     return;
   }
   if (tool === 'h') { shapes.push({ type: 'h', p1: p, col: color }); saveShapes(); setTool(''); draw(); return; }
@@ -228,13 +235,57 @@ cv.addEventListener('pointercancel', endDraw);
 $('tools').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.tool !== undefined) setTool(b.dataset.tool === tool ? '' : b.dataset.tool);
-  else if (b.dataset.col) { color = b.dataset.col; for (const s of $('tools').querySelectorAll('.sw')) s.classList.toggle('on', s === b); }
-  else if (b.id === 'undoBtn') { shapes.pop(); saveShapes(); draw(); }
+  else if (b.dataset.col) { color = b.dataset.col; if (shapes[selI]) { shapes[selI].col = color; saveShapes(); draw(); } for (const s of $('tools').querySelectorAll('.sw')) s.classList.toggle('on', s === b); }
+  else if (b.id === 'undoBtn') { shapes.pop(); selI = -1; saveShapes(); draw(); }
   else if (b.id === 'clearBtn') {
-    if (b.dataset.armed) { shapes = []; saveShapes(); draw(); delete b.dataset.armed; b.firstElementChild.textContent = 'Padam semua'; }
-    else { b.dataset.armed = '1'; b.firstElementChild.textContent = 'Ketik lagi untuk sahkan'; setTimeout(() => { delete b.dataset.armed; b.firstElementChild.textContent = 'Padam semua'; }, 3000); }
+    if (b.dataset.armed) { shapes = []; selI = -1; saveShapes(); draw(); delete b.dataset.armed; b.firstElementChild.textContent = 'Clear all'; }
+    else { b.dataset.armed = '1'; b.firstElementChild.textContent = 'Tap again to confirm'; setTimeout(() => { delete b.dataset.armed; b.firstElementChild.textContent = 'Clear all'; }, 3000); }
   }
 });
+
+// select + drag drawings in cursor mode (blocks chart pan only when a drawing is touched)
+let selI = -1, drag = null;
+function hitShape(x, y) {
+  const right = chart.timeScale().width();
+  for (let i = shapes.length - 1; i >= 0; i--) {
+    const s = shapes[i], g = shapeXY(s);
+    if (s.type !== 'h' && s.type !== 'p') {
+      if (g.x1 != null && Math.hypot(x - g.x1, y - g.y1) < 18) return { i, part: 'a' };
+      if (g.x2 != null && Math.hypot(x - g.x2, y - g.y2) < 18) return { i, part: 'b' };
+    }
+    if (x < right && distTo(s, x, y) < 12) return { i, part: 'body' };
+  }
+  return null;
+}
+function evXY(e) { const r = cv.getBoundingClientRect(), p = e.touches ? e.touches[0] : e; return [p.clientX - r.left, p.clientY - r.top]; }
+function startDrag(e) {
+  if (tool || !bars.length) return;
+  const [x, y] = evXY(e), h = hitShape(x, y);
+  if (!h) { if (selI >= 0 && e.type === 'pointerdown') { selI = -1; draw(); } return; }
+  e.stopPropagation(); if (e.cancelable) e.preventDefault();
+  if (e.type !== 'pointerdown') return;
+  selI = h.i;
+  const s = shapes[h.i];
+  drag = { part: h.part, t0: xToT(x), p0: cs.coordinateToPrice(y), orig: JSON.parse(JSON.stringify(s)) };
+  draw();
+}
+for (const ev of ['pointerdown', 'touchstart', 'mousedown']) $('chartArea').addEventListener(ev, startDrag, { capture: true, passive: false });
+window.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const [x, y] = evXY(e), t = xToT(x), p = cs.coordinateToPrice(y);
+  if (t == null || p == null) return;
+  const s = shapes[selI], o = drag.orig, dt = t - drag.t0, dp = p - drag.p0;
+  if (drag.part === 'a') { s.t1 = t; s.p1 = p; }
+  else if (drag.part === 'b') { s.t2 = t; s.p2 = p; }
+  else if (s.type === 'h') s.p1 = o.p1 + dp;
+  else if (s.type === 'p') s.pts = o.pts.map(([a, b]) => [a + dt, b + dp]);
+  else { s.t1 = o.t1 + dt; s.t2 = o.t2 + dt; s.p1 = o.p1 + dp; s.p2 = o.p2 + dp; }
+  draw();
+}, { passive: true });
+const endDrag = () => { if (drag) { drag = null; saveShapes(); draw(); } };
+window.addEventListener('pointerup', endDrag);
+window.addEventListener('pointercancel', endDrag);
+document.addEventListener('touchmove', (e) => { if (drag && e.cancelable) e.preventDefault(); }, { passive: false });
 
 // ---------- data ----------
 function msg(t) { const m = $('msg'); m.textContent = t || ''; m.style.display = t ? 'block' : 'none'; }
@@ -248,7 +299,7 @@ async function oanda(tf, count) {
   const r = await fetch(url, { headers, cache: 'no-store' });
   if (!r.ok) {
     let why = ''; try { why = (await r.json()).errorMessage || ''; } catch (e) {}
-    const e = new Error(r.status === 401 ? 'Token ditolak oleh OANDA. Semak token dan jenis akaun (Demo/Live).' : `OANDA ${r.status} ${why}`);
+    const e = new Error(r.status === 401 ? 'OANDA rejected the token. Check the token and account type (Demo/Live).' : `OANDA ${r.status} ${why}`);
     e.status = r.status; throw e;
   }
   const j = await r.json();
@@ -291,9 +342,9 @@ function merge(old, nu) {
 }
 
 async function loadAll() {
-  if (!token && !demo) { status('Belum sambung', '#9aa4b6'); openSettings(); return; }
+  if (!token && !demo) { status('Not connected', '#9aa4b6'); openSettings(); return; }
   clearTimers(); busy = true; firstRun = true; seenSig = new Set();
-  status('Memuat…', '#f5b041'); msg('');
+  status('Loading…', '#f5b041'); msg('');
   try {
     const n = S.tf === 'M1' ? 3000 : S.tf === 'H4' ? 1500 : 3000;
     bars = await get(S.tf, n);
@@ -305,13 +356,13 @@ async function loadAll() {
     }
     compute(true);
     chart.timeScale().scrollToRealTime();
-    status('Live · ' + (demo ? 'data contoh' : 'OANDA ' + (S.env === 'live' ? 'live' : 'demo')), demo ? '#f5b041' : '#4cc9b0');
+    status('Live · ' + (demo ? 'sample data' : 'OANDA ' + (S.env === 'live' ? 'live' : 'demo')), demo ? '#f5b041' : '#4cc9b0');
     errCount = 0;
     pollTimer = setInterval(poll, demo ? 1500 : 4000);
     htfTimer = setInterval(pollHtf, 60000);
   } catch (e) {
-    status('Ralat', '#ef5350');
-    msg(e.status ? e.message : 'Tak dapat sambung ke OANDA (' + e.message + '). Jika ini berterusan, browser mungkin menyekat sambungan terus; isi Proxy dalam Tetapan.');
+    status('Error', '#ef5350');
+    msg(e.status ? e.message : 'Cannot connect to OANDA (' + e.message + '). If this keeps happening, the browser may be blocking direct connections; set a Proxy in Settings.');
   } finally { busy = false; }
 }
 function clearTimers() { clearInterval(pollTimer); clearInterval(htfTimer); }
@@ -329,7 +380,7 @@ async function poll() {
     else updateLive();
     if (!demo) status('Live · OANDA ' + (S.env === 'live' ? 'live' : 'demo'), '#4cc9b0');
   } catch (e) {
-    if (++errCount >= 3) { status('Terputus, cuba semula…', '#ef5350'); }
+    if (++errCount >= 3) { status('Disconnected, retrying…', '#ef5350'); }
   } finally { busy = false; }
 }
 async function pollHtf(inside) {
@@ -392,40 +443,40 @@ const rr = (r, n) => (n ? `<span class="${r >= 0 ? 'pos' : 'neg'}">${r >= 0 ? '+
 
 function renderPanel() {
   const I = res.info;
-  $('zLegend').textContent = 'Zon ' + I.nmA + (I.bOn ? ' + ' + I.nmB : '') + ' · ' + (I.upNow ? 'Trend naik' : 'Trend turun');
-  $('zoneNote').textContent = I.inZone ? 'DALAM ZON: tunggu candle rejection' : '';
+  $('zLegend').textContent = 'Zones ' + I.nmA + (I.bOn ? ' + ' + I.nmB : '') + ' · ' + (I.upNow ? 'Uptrend' : 'Downtrend');
+  $('zoneNote').textContent = I.inZone ? 'IN ZONE: wait for a rejection candle' : '';
   const L = res.signals[res.signals.length - 1];
   const sc = $('sigCard');
   if (L) {
     const buy = L.side === 1;
     sc.className = 'card sig ' + (buy ? 'buy' : 'sell');
-    sc.innerHTML = `<div class="sigHead"><b>${buy ? 'BUY' : 'SELL'}${L.lim ? ' LIMIT' : ''} · ${esc(S.tf)}</b><span class="tag L${L.lvl}">RISIKO ${L.risk}</span></div>
-      <div class="small">${buy ? 'Rejection di zon sokongan' : 'Rejection di zon rintangan'} ${esc(L.zoneTf)}${L.fresh ? ' (baru)' : ''} · ${tMy(L.t)}</div>
+    sc.innerHTML = `<div class="sigHead"><b>${buy ? 'BUY' : 'SELL'}${L.lim ? ' LIMIT' : ''} · ${esc(S.tf)}</b><span class="tag L${L.lvl}">${L.risk} RISK</span></div>
+      <div class="small">${buy ? 'Rejection at support zone' : 'Rejection at resistance zone'} ${esc(L.zoneTf)}${L.fresh ? ' (fresh)' : ''} · ${tMy(L.t)}</div>
       <div class="lv mono"><span>Entry ${fmt(L.en)}</span><span class="neg">SL ${fmt(L.sl)}</span><span class="pos">TP1 ${fmt(L.tp1)}</span><span class="pos">TP2 ${fmt(L.tp2)}</span></div>
-      <div class="small">SL ${Math.round(L.slPips)} pip · Lot ${L.lot >= 0.01 ? L.lot.toFixed(2) : '&lt;0.01'} (risiko ${esc(S.riskPct)}% akaun $${esc(S.acctBal)})${L.why.length ? '<br>Sebab risiko: ' + esc(L.why.join(', ')) : ''}</div>`;
-  } else { sc.className = 'card'; sc.innerHTML = '<p class="small" style="margin:0">Belum ada signal dalam data ini.</p>'; }
+      <div class="small">SL ${Math.round(L.slPips)} pip · Lot ${L.lot >= 0.01 ? L.lot.toFixed(2) : '&lt;0.01'} (risk ${esc(S.riskPct)}% of $${esc(S.acctBal)})${L.why.length ? '<br>Risk because: ' + esc(L.why.join(', ')) : ''}</div>`;
+  } else { sc.className = 'card'; sc.innerHTML = '<p class="small" style="margin:0">No signal in this data yet.</p>'; }
 
-  $('openH').textContent = `Trade terbuka (${res.trades.length} / ${S.maxOpen})`;
-  $('openList').innerHTML = res.trades.length ? res.trades.slice().reverse().map((q) => `<div class="row"><span>${q.side === 1 ? 'BUY' : 'SELL'} ${fmt(q.en)} · ${q.riskLvl}</span><span class="${q.stage === 1 ? 'pos' : ''}" style="${q.stage === 1 ? '' : 'color:var(--mute)'}">${q.stage === -1 ? 'Tunggu limit' : q.stage === 1 ? 'TP1 kena' : 'Berjalan'}</span></div>`).join('') : '<p class="hint">Tiada.</p>';
+  $('openH').textContent = `Open trades (${res.trades.length} / ${S.maxOpen})`;
+  $('openList').innerHTML = res.trades.length ? res.trades.slice().reverse().map((q) => `<div class="row"><span>${q.side === 1 ? 'BUY' : 'SELL'} ${fmt(q.en)} · ${q.riskLvl}</span><span class="${q.stage === 1 ? 'pos' : ''}" style="${q.stage === 1 ? '' : 'color:var(--mute)'}">${q.stage === -1 ? 'Limit waiting' : q.stage === 1 ? 'TP1 hit' : 'Running'}</span></div>`).join('') : '<p class="hint">None.</p>';
 
   const T = res.tot, D = res.days, W = res.weeks;
   const rows = [];
-  for (let i = D.length - 1; i >= 0; i--) { const d = D[i]; rows.push([(i === D.length - 1 ? 'Hari ini ' : '') + (d.key % 100) + '/' + (Math.floor(d.key / 100) % 100), d.s, d.n, pct(d.w, d.n), rr(d.r, d.n)]); }
-  for (let i = W.length - 1; i >= 0; i--) { const w = W[i]; rows.push([i === W.length - 1 ? 'Minggu ini' : 'Minggu -' + (W.length - 1 - i), w.s, w.n, pct(w.w, w.n), rr(w.r, w.n)]); }
-  ['LOW', 'MED', 'HIGH'].forEach((k, i) => { const r = T.risk[i]; rows.push(['Risiko ' + k, '', r.n, pct(r.w, r.n), rr(r.r, r.n)]); });
+  for (let i = D.length - 1; i >= 0; i--) { const d = D[i]; rows.push([(i === D.length - 1 ? 'Today ' : '') + (d.key % 100) + '/' + (Math.floor(d.key / 100) % 100), d.s, d.n, pct(d.w, d.n), rr(d.r, d.n)]); }
+  for (let i = W.length - 1; i >= 0; i--) { const w = W[i]; rows.push([i === W.length - 1 ? 'This week' : 'Week -' + (W.length - 1 - i), w.s, w.n, pct(w.w, w.n), rr(w.r, w.n)]); }
+  ['LOW', 'MED', 'HIGH'].forEach((k, i) => { const r = T.risk[i]; rows.push([k + ' risk', '', r.n, pct(r.w, r.n), rr(r.r, r.n)]); });
   rows.push(['BUY', '', T.buyN, pct(T.buyW, T.buyN), '']);
   rows.push(['SELL', '', T.sellN, pct(T.sellW, T.sellN), '']);
-  rows.push(['Semua', T.sig, T.n, pct(T.w, T.n), rr(T.r, T.n)]);
-  $('stats').innerHTML = '<tr><th></th><th>Signal</th><th>Trade</th><th>Menang</th><th>Net R</th></tr>' + rows.map((r) => '<tr>' + r.map((c) => `<td>${c}</td>`).join('') + '</tr>').join('');
-  $('statsNote').textContent = 'Dikira dari data yang dimuat (' + (bars.length ? tMy(bars[0].t) : '-') + ' hingga sekarang). PF ' + (T.gl > 0 ? (T.gw / T.gl).toFixed(2) : '-') + '.';
+  rows.push(['All', T.sig, T.n, pct(T.w, T.n), rr(T.r, T.n)]);
+  $('stats').innerHTML = '<tr><th></th><th>Signal</th><th>Trade</th><th>Win</th><th>Net R</th></tr>' + rows.map((r) => '<tr>' + r.map((c) => `<td>${c}</td>`).join('') + '</tr>').join('');
+  $('statsNote').textContent = 'Based on loaded data (' + (bars.length ? tMy(bars[0].t) : '-') + ' to now). PF ' + (T.gl > 0 ? (T.gw / T.gl).toFixed(2) : '-') + '.';
 
   const resMap = new Map(res.closed.map((q) => [q.t + ':' + q.side, q.result]));
   const openMap = new Map(res.trades.map((q) => [q.t + ':' + q.side, q]));
   $('hist').innerHTML = res.signals.slice(-10).reverse().map((s) => {
     const k = s.t + ':' + s.side, r = resMap.get(k), o = openMap.get(k);
-    const out = r ? `<span class="${r.r >= 0 ? 'pos' : 'neg'}">${r.win ? 'Menang' : 'Kalah'} ${r.r >= 0 ? '+' : ''}${r.r.toFixed(2)}R</span>` : o ? '<span style="color:var(--mute)">Terbuka</span>' : '<span style="color:var(--mute)">Batal</span>';
+    const out = r ? `<span class="${r.r >= 0 ? 'pos' : 'neg'}">${r.win ? 'Win' : 'Loss'} ${r.r >= 0 ? '+' : ''}${r.r.toFixed(2)}R</span>` : o ? '<span style="color:var(--mute)">Open</span>' : '<span style="color:var(--mute)">Cancelled</span>';
     return `<div class="row"><span>${tMy(s.t)} ${s.side === 1 ? 'BUY' : 'SELL'} · ${s.risk}</span>${out}</div>`;
-  }).join('') || '<p class="hint">Tiada.</p>';
+  }).join('') || '<p class="hint">None.</p>';
 }
 
 // ---------- alerts ----------
@@ -446,7 +497,7 @@ function alertSignal(s) {
   if (!S.notif) return;
   beep();
   if ('serviceWorker' in navigator && window.Notification && Notification.permission === 'granted') {
-    navigator.serviceWorker.ready.then((r) => r.showNotification('Signal SnR XAUUSD', { body: txt, tag: 'snr-' + s.t })).catch(() => {});
+    navigator.serviceWorker.ready.then((r) => r.showNotification('SnR XAUUSD signal', { body: txt, tag: 'snr-' + s.t })).catch(() => {});
   }
 }
 $('notif').checked = !!S.notif;

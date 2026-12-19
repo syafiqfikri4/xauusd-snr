@@ -211,6 +211,10 @@ cv.addEventListener('pointerdown', (e) => {
     if (bi >= 0) { shapes.splice(bi, 1); selI = -1; saveShapes(); draw(); }
     return;
   }
+  if (tool !== 'p') {
+    const hh = hitShape(x, y);
+    if (hh && hh.part !== 'body') { selI = hh.i; drag = { part: hh.part, t0: t, p0: p, orig: JSON.parse(JSON.stringify(shapes[hh.i])) }; draw(); return; }
+  }
   if (tool === 'h') { shapes.push({ type: 'h', p1: p, col: color }); saveShapes(); setTool(''); draw(); return; }
   cur = tool === 'p' ? { type: 'p', pts: [[t, p]], col: color } : { type: tool, t1: t, p1: p, t2: t, p2: p, col: color };
 });
@@ -412,8 +416,14 @@ function renderSpeed() {
   const arrow = d5 > 0 ? '▲' : d5 < 0 ? '▼' : '';
   $('spdTag').textContent = lvl[0].toUpperCase() + ' ' + arrow + ' ' + ratio.toFixed(1) + '×';
   $('spdTag').style.background = lvl[1];
-  $('spdFill').style.width = Math.min(100, ratio / 3 * 100) + '%';
-  $('spdFill').style.background = lvl[1];
+  // momentum score -100..+100: signed 5-min and 15-min speed vs normal, 5-min weighted more
+  const per15 = ch(15) / 15;
+  const sc = normal > 0 ? (0.65 * (d5 / 5) + 0.35 * (isNaN(per15) ? 0 : per15)) / normal : 0;
+  const score = Math.max(-100, Math.min(100, sc / 2.5 * 100));
+  $('needle').style.transform = 'rotate(' + (score * 0.9) + 'deg)';
+  const mom = score <= -60 ? ['Strong sell momentum', '#ff8a87'] : score <= -20 ? ['Sell momentum', '#ff8a87'] : score < 20 ? ['Flat / no momentum', '#9aa4b6'] : score < 60 ? ['Buy momentum', '#4cc9b0'] : ['Strong buy momentum', '#4cc9b0'];
+  $('momTxt').textContent = mom[0]; $('momTxt').style.color = mom[1];
+  $('momSub').textContent = 'Score ' + (score > 0 ? '+' : '') + Math.round(score) + ' · speed ' + ratio.toFixed(1) + '× normal';
   $('spdMini').textContent = 'Speed: ' + lvl[0] + ' ' + arrow;
   $('spdMini').style.color = lvl[1] === '#5b6b85' ? '#9aa4b6' : lvl[1];
   const row = (lab, k) => {

@@ -355,6 +355,7 @@ async function loadAll() {
       htf[tf] = (await get(tf, cnt)).filter((b) => b.done);
     }
     compute(true);
+    await loadM1();
     chart.timeScale().scrollToRealTime();
     status('Live · ' + (demo ? 'sample data' : 'OANDA ' + (S.env === 'live' ? 'live' : 'demo')), demo ? '#f5b041' : '#4cc9b0');
     errCount = 0;
@@ -375,6 +376,7 @@ async function poll() {
     const nu = await get(S.tf, 4);
     bars = merge(bars, nu);
     errCount = 0;
+    await loadM1();
     const closedNow = lastClosed();
     if (closedNow !== lastClosedT) { await pollHtf(true); compute(false); }
     else updateLive();
@@ -390,6 +392,38 @@ async function pollHtf(inside) {
   } catch (e) {}
 }
 function lastClosed() { for (let i = bars.length - 1; i >= 0; i--) if (bars[i].done !== false) return bars[i].t; return 0; }
+
+// ---------- price speed (from M1 candles) ----------
+let m1 = [];
+async function loadM1() {
+  try { m1 = S.tf === 'M1' ? bars.slice(-75) : await get('M1', 75); renderSpeed(); } catch (e) {}
+}
+function renderSpeed() {
+  if (m1.length < 20) return;
+  const pip = 0.1, n = m1.length, last = m1[n - 1].c;
+  const ch = (k) => (n > k ? last - m1[n - 1 - k].c : NaN);
+  // normal = average 5-minute move (per minute) over the last hour, excluding the last 5 minutes
+  let sum = 0, cnt = 0;
+  for (let i = Math.max(5, n - 65); i < n - 5; i++) { sum += Math.abs(m1[i].c - m1[i - 5].c) / 5; cnt++; }
+  const normal = cnt ? sum / cnt : 0;
+  const d5 = ch(5), per5 = Math.abs(d5) / 5;
+  const ratio = normal > 0 ? per5 / normal : 0;
+  const lvl = ratio < 0.6 ? ['Slow', '#5b6b85'] : ratio < 1.3 ? ['Normal', '#1f8f84'] : ratio < 2.2 ? ['Fast', '#b9770e'] : ['Very fast', '#c0392b'];
+  const arrow = d5 > 0 ? '▲' : d5 < 0 ? '▼' : '';
+  $('spdTag').textContent = lvl[0].toUpperCase() + ' ' + arrow + ' ' + ratio.toFixed(1) + '×';
+  $('spdTag').style.background = lvl[1];
+  $('spdFill').style.width = Math.min(100, ratio / 3 * 100) + '%';
+  $('spdFill').style.background = lvl[1];
+  $('spdMini').textContent = 'Speed: ' + lvl[0] + ' ' + arrow;
+  $('spdMini').style.color = lvl[1] === '#5b6b85' ? '#9aa4b6' : lvl[1];
+  const row = (lab, k) => {
+    const d = ch(k); if (isNaN(d)) return '';
+    const pp = d / pip;
+    return `<tr><td>${lab}</td><td class="${d >= 0 ? 'pos' : 'neg'}">${d >= 0 ? '+' : ''}${pp.toFixed(1)} pip</td><td>${(Math.abs(pp) / k).toFixed(1)} pip/min</td></tr>`;
+  };
+  $('spdTbl').innerHTML = '<tr><th>Last</th><th>Move</th><th>Speed</th></tr>' + row('1 min', 1) + row('5 min', 5) + row('15 min', 15) + row('60 min', 60) +
+    `<tr><td>Normal</td><td style="color:var(--mute)">avg 5 min</td><td>${(normal / pip).toFixed(1)} pip/min</td></tr>`;
+}
 
 // ---------- compute + render ----------
 function compute(initial) {

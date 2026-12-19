@@ -124,7 +124,7 @@ function draw() {
   if (selX != null) {
     ctx.strokeStyle = '#2962ff'; ctx.lineWidth = 2; ctx.setLineDash([]);
     ctx.beginPath(); ctx.moveTo(selX, 0); ctx.lineTo(selX, h); ctx.stroke();
-    const lab = 'Replay from ' + tMy(selT); ctx.font = '600 13px -apple-system,system-ui,sans-serif';
+    const lab = 'Re: ' + new Date((selT + OFF) * 1000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' }) + '  ' + tMy(selT).split(' ')[1]; ctx.font = '600 13px -apple-system,system-ui,sans-serif';
     const w2 = ctx.measureText(lab).width + 16, lx = Math.max(0, Math.min(right - w2, selX - w2 / 2));
     ctx.fillStyle = '#2962ff'; ctx.fillRect(lx, h - 26, w2, 24); ctx.fillStyle = '#fff'; ctx.fillText(lab, lx + 8, h - 9);
     ctx.font = '22px sans-serif'; ctx.fillText('✂', selX - 10, h / 2);
@@ -392,10 +392,10 @@ $('chartArea').addEventListener('pointerup', (e) => {
 }, { capture: true });
 
 // ---------- replay (learn by stepping through past candles) ----------
-const SPEEDS = [1, 2, 5, 10];
+const SPEEDS = [0.5, 1, 2, 3, 5, 10];
 function startReplayAt(i) {
   stopReplay(true);
-  replay = { idx: Math.max(60, Math.min(allBars.length - 1, i)), timer: null, speed: replay ? replay.speed : 2, start: 0 };
+  replay = { idx: Math.max(60, Math.min(allBars.length - 1, i)), timer: null, speed: rpSpeed, start: 0 };
   replay.start = replay.idx;
   $('replayBar').hidden = false; $('statusTxt').textContent = 'Replay';
   $('dot').style.background = '#6f9cff';
@@ -413,7 +413,9 @@ function rpUi() {
   s.style.setProperty('--pct', ((replay.idx - 60) / Math.max(1, allBars.length - 60) * 100) + '%');
   $('rpInfo').textContent = tMy(bars[bars.length - 1].t);
   $('rpEnd').textContent = tMy(allBars[allBars.length - 1].t);
-  $('rpPlay').innerHTML = replay.timer ? '❚❚' : '▶';
+  $('rpPlay').innerHTML = replay.timer ? PAUSE_ICO : PLAY_ICO;
+  $('rpSelect').classList.toggle('on', !!cv.dataset.sel);
+  $('rpTf').textContent = TF_SHORT[S.tf];
   $('rpPlay').setAttribute('aria-label', replay.timer ? 'Pause' : 'Play');
 }
 // one candle is drawn in 5 frames (open -> wick -> wick -> close) so playback looks like a video
@@ -443,6 +445,10 @@ function stepReplay(n) {
   if (replay.timer) chart.timeScale().scrollToRealTime();
 }
 let seekRaf = 0;
+const svgI = (d) => '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">' + d + '</svg>';
+const PLAY_ICO = svgI('<path d="M7 5l12 7-12 7z"/>'), PAUSE_ICO = svgI('<path d="M8 5v14M16 5v14"/>');
+const TF_SHORT = { M1: '1m', M5: '5m', M15: '15m', H1: '1h', H4: '4h' };
+let rpSpeed = 1;
 $('rpSeek').addEventListener('input', (e) => {
   if (!replay) return;
   pauseReplay();
@@ -471,6 +477,7 @@ function beginSelect() {
   pauseReplay();
   if (replay) { bars = allBars; replay.selecting = true; } 
   setTool(''); cv.classList.add('drawing'); cv.dataset.sel = '1';
+  $('replayBar').hidden = false; $('rpSelect').classList.add('on'); $('rpTf').textContent = TF_SHORT[S.tf]; $('rpSpeed').textContent = rpSpeed + 'x'; $('rpPlay').innerHTML = PLAY_ICO;
   $('toolHint').textContent = 'Move your finger to choose where the replay starts, then lift (or tap) to cut.';
   const x = chart.timeScale().width() * 0.6; moveSel(x);
 }
@@ -483,7 +490,8 @@ function moveSel(x) {
 function endSelect(cut) {
   cv.classList.remove('drawing'); delete cv.dataset.sel; $('toolHint').textContent = '';
   const t0 = selT; selT = null; selX = null;
-  if (!cut || t0 == null) { cs.setData(seriesData(bars)); draw(); return; }
+  $('rpSelect').classList.remove('on');
+  if (!cut || t0 == null) { cs.setData(seriesData(bars)); draw(); if (!replay) $('replayBar').hidden = true; return; }
   const i = allBars.findIndex((b) => b.t === t0);
   startReplayAt(i + 1);
 }
@@ -494,18 +502,25 @@ $('replayBtn').addEventListener('click', () => {
   if (replay || cv.dataset.sel) { if (cv.dataset.sel) endSelect(false); stopReplay(); return; }
   beginSelect();
 });
-$('rpSelect').addEventListener('click', beginSelect);
+$('rpSelect').addEventListener('click', () => { $('rpSelect').classList.add('on'); beginSelect(); });
+$('rpTf').addEventListener('click', async () => {
+  const order = ['M1', 'M5', 'M15', 'H1', 'H4'];
+  S.tf = order[(order.indexOf(S.tf) + 1) % order.length]; save(); markTf();
+  $('rpTf').textContent = TF_SHORT[S.tf];
+  await loadAll();
+  $('replayBar').hidden = false; beginSelect();
+});
 $('rpLive').addEventListener('click', () => stopReplay());
 $('rpPlay').addEventListener('click', playReplay);
 $('rpNext').addEventListener('click', () => { pauseReplay(); stepReplay(1); });
 $('rpBack').addEventListener('click', () => { pauseReplay(); stepReplay(-1); });
 $('rpRestart').addEventListener('click', () => { pauseReplay(); replay.idx = replay.start; showReplay(); });
 $('rpSpeed').addEventListener('click', () => {
-  replay.speed = SPEEDS[(SPEEDS.indexOf(replay.speed) + 1) % SPEEDS.length];
-  $('rpSpeed').textContent = replay.speed + '×';
+  rpSpeed = replay.speed = SPEEDS[(SPEEDS.indexOf(replay.speed) + 1) % SPEEDS.length];
+  $('rpSpeed').textContent = replay.speed + 'x';
   if (replay.timer) { pauseReplay(); playReplay(); }
 });
-$('rpExit').addEventListener('click', () => stopReplay());
+$('rpExit').addEventListener('click', () => { if (cv.dataset.sel) endSelect(false); stopReplay(); $('replayBar').hidden = true; });
 
 // ---------- data ----------
 function msg(t) { const m = $('msg'); m.textContent = t || ''; m.style.display = t ? 'block' : 'none'; }

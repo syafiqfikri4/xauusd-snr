@@ -11,7 +11,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0, sideW: 0, bg: 'tv', tables: true }, store.get('snr.settings', {}));
+let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0, sideW: 0, bg: 'tv', tables: true, src: 'oanda' }, store.get('snr.settings', {}));
 let token = store.get('snr.token', '');
 let demo = false;
 const save = () => store.set('snr.settings', S);
@@ -347,6 +347,9 @@ function applyTheme() {
   const t = TH();
   $('chartArea').style.background = t.bg;
   chart.applyOptions({ layout: { textColor: t.text }, rightPriceScale: { borderColor: t.border }, timeScale: { borderColor: t.border } });
+  $('lgSym').textContent = S.src === 'binance' && !demo ? 'PAX Gold / TetherUS' : 'Gold Spot / U.S. Dollar';
+  $('lgSrc').textContent = S.src === 'binance' && !demo ? 'BINANCE' : 'OANDA';
+  { const bn = S.src === 'binance' && !demo, sy = document.querySelector('.sym'); sy.querySelector('span').textContent = bn ? 'PAX Gold / TetherUS' : 'Gold / US Dollar'; sy.querySelector('b').textContent = bn ? 'PAXGUSDT' : 'XAUUSD'; }
   $('lgTf').textContent = S.tf.replace('M', '').replace('H1', '60').replace('H4', '240');
   draw();
 }
@@ -689,7 +692,7 @@ function stopReplay(silent) {
   pauseReplay();
   const was = !!replay; replay = null;
   $('replayBar').hidden = true;
-  if (!silent && was) { bars = allBars; compute(true); chart.timeScale().scrollToRealTime(); status('Live · ' + (demo ? 'sample data' : 'OANDA ' + (S.env === 'live' ? 'live' : 'demo')), demo ? '#f5b041' : '#4cc9b0'); }
+  if (!silent && was) { bars = allBars; compute(true); chart.timeScale().scrollToRealTime(); status('Live · ' + srcName(), demo ? '#f5b041' : '#4cc9b0'); }
 }
 let pickReplay = false;
 // pick the start bar like TradingView: a blue line follows your finger, later candles fade, tap to cut
@@ -761,6 +764,37 @@ async function oanda(tf, count) {
   return j.candles.map((c) => ({ t: Math.floor(parseFloat(c.time)), o: +c.mid.o, h: +c.mid.h, l: +c.mid.l, c: +c.mid.c, done: c.complete }));
 }
 
+// Binance PAXG/USDT (tokenised gold): public market data, no sign-up or token
+const BN_HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
+const BN_IV = { M1: '1m', M5: '5m', M15: '15m', H1: '1h', H4: '4h' };
+let bnHost = 0;
+async function bnFetch(q) {
+  let err;
+  for (let k = 0; k < BN_HOSTS.length; k++) {
+    const h = BN_HOSTS[(bnHost + k) % BN_HOSTS.length];
+    try {
+      const r = await fetch(h + '/api/v3/klines?' + q, { cache: 'no-store' });
+      if (!r.ok) throw new Error('Binance ' + r.status);
+      bnHost = (bnHost + k) % BN_HOSTS.length; return await r.json();
+    } catch (e) { err = e; }
+  }
+  throw err;
+}
+async function binance(tf, count) {
+  const now = Date.now(); let out = [], end = null;
+  while (out.length < count) {
+    const lim = Math.min(1000, count - out.length);
+    const rows = await bnFetch('symbol=PAXGUSDT&interval=' + BN_IV[tf] + '&limit=' + lim + (end ? '&endTime=' + end : ''));
+    if (!rows.length) break;
+    out = rows.map((k) => ({ t: Math.floor(k[0] / 1000), o: +k[1], h: +k[2], l: +k[3], c: +k[4], done: k[6] < now })).concat(out);
+    if (rows.length < lim) break;
+    end = rows[0][0] - 1;
+  }
+  return out;
+}
+const srcName = () => (demo ? 'sample data' : S.src === 'binance' ? 'Binance PAXG' : 'OANDA ' + (S.env === 'live' ? 'live' : 'demo'));
+const connected = () => demo || S.src === 'binance' || !!token;
+
 // demo: random walk built once per session, then ticks
 let demoBase = null;
 function demoBars(tf, count) {
@@ -783,7 +817,7 @@ function demoTick() {
   if (now - L.t >= 60) demoBase.push({ t: L.t + 60, o: L.c, h: Math.max(L.c, c), l: Math.min(L.c, c), c });
   else { L.c = c; L.h = Math.max(L.h, c); L.l = Math.min(L.l, c); }
 }
-const get = (tf, n) => (demo ? Promise.resolve(demoBars(tf, n)) : oanda(tf, n));
+const get = (tf, n) => (demo ? Promise.resolve(demoBars(tf, n)) : S.src === 'binance' ? binance(tf, n) : oanda(tf, n));
 
 function htfNeeded() {
   const z = SnR.zoneTfs(S.tf, { mode: S.mode, useB: true });
@@ -797,7 +831,8 @@ function merge(old, nu) {
 }
 
 async function loadAll() {
-  if (!token && !demo) { status('Not connected', '#9e9e9e'); openSettings(); return; }
+  applyTheme();
+  if (!connected()) { status('Not connected', '#9e9e9e'); openSettings(); return; }
   clearTimers(); busy = true; firstRun = true; seenSig = new Set();
   status('Loading…', '#f5b041'); msg('');
   try {
@@ -812,13 +847,13 @@ async function loadAll() {
     compute(true);
     await loadM1();
     chart.timeScale().scrollToRealTime();
-    status('Live · ' + (demo ? 'sample data' : 'OANDA ' + (S.env === 'live' ? 'live' : 'demo')), demo ? '#f5b041' : '#4cc9b0');
+    status('Live · ' + srcName(), demo ? '#f5b041' : '#4cc9b0');
     errCount = 0;
-    pollTimer = setInterval(poll, demo ? 1500 : 4000);
+    pollTimer = setInterval(poll, demo ? 1500 : S.src === 'binance' ? 2000 : 4000);
     htfTimer = setInterval(pollHtf, 60000);
   } catch (e) {
     status('Error', '#ef5350');
-    msg(e.status ? e.message : 'Cannot connect to OANDA (' + e.message + '). If this keeps happening, the browser may be blocking direct connections; set a Proxy in Settings.');
+    msg(S.src === 'binance' && !demo ? 'Cannot reach Binance (' + e.message + '). Check the internet connection, or switch Price source in Settings.' : e.status ? e.message : 'Cannot connect to OANDA (' + e.message + '). If this keeps happening, the browser may be blocking direct connections; set a Proxy in Settings.');
   } finally { busy = false; }
 }
 function clearTimers() { clearInterval(pollTimer); clearInterval(htfTimer); }
@@ -837,7 +872,7 @@ async function poll() {
     const closedNow = lastClosed();
     if (closedNow !== lastClosedT) { await pollHtf(true); compute(false); }
     else updateLive();
-    if (!demo) status('Live · OANDA ' + (S.env === 'live' ? 'live' : 'demo'), '#4cc9b0');
+    if (!demo) status('Live · ' + srcName(), '#4cc9b0');
   } catch (e) {
     if (++errCount >= 3) { status('Disconnected, retrying…', '#ef5350'); }
   } finally { busy = false; }
@@ -1018,23 +1053,23 @@ $('mode').addEventListener('change', (e) => { S.mode = e.target.value; save(); l
 function openSettings() {
   $('sToken').value = token; $('sEnv').value = S.env; $('sRisk').value = String(S.showRisk);
   $('sBal').value = S.acctBal; $('sRiskPct').value = S.riskPct; $('sMaxOpen').value = S.maxOpen;
-  $('sExit').value = S.exitMode; $('sSpread').value = S.spreadUsd; $('sNShow').value = S.nShow; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sTables').value = S.tables ? '1' : '0';
+  $('sExit').value = S.exitMode; $('sSpread').value = S.spreadUsd; $('sNShow').value = S.nShow; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sSrc').value = S.src; $('sTables').value = S.tables ? '1' : '0';
   if (!$('setDlg').open) $('setDlg').showModal();
 }
 function readSettings() {
   token = $('sToken').value.trim(); store.set('snr.token', token);
   Object.assign(S, { env: $('sEnv').value, showRisk: +$('sRisk').value, acctBal: +$('sBal').value || 1000, riskPct: +$('sRiskPct').value || 1,
     maxOpen: Math.max(1, Math.min(10, +$('sMaxOpen').value || 5)), exitMode: $('sExit').value, spreadUsd: +$('sSpread').value || 0,
-    nShow: Math.max(1, Math.min(5, +$('sNShow').value || 2)), proxy: $('sProxy').value.trim(), bg: $('sBg').value, tables: $('sTables').value === '1' });
+    nShow: Math.max(1, Math.min(5, +$('sNShow').value || 2)), proxy: $('sProxy').value.trim(), bg: $('sBg').value, src: $('sSrc').value, tables: $('sTables').value === '1' });
   save(); applyTheme();
 }
 $('openSet').addEventListener('click', openSettings);
-$('setForm').addEventListener('submit', (e) => { e.preventDefault(); readSettings(); $('setDlg').close(); demo = !token; loadAll(); });
+$('setForm').addEventListener('submit', (e) => { e.preventDefault(); readSettings(); $('setDlg').close(); demo = S.src === 'oanda' && !token; loadAll(); });
 $('demoBtn').addEventListener('click', () => { readSettings(); $('setDlg').close(); demo = true; loadAll(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && (token || demo) && res) poll(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && connected() && res) poll(); });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 markTf();
 sizeCanvas();
-if (location.hash === '#demo') { demo = true; loadAll(); } else if (token) loadAll(); else openSettings();
+if (location.hash === '#demo') { demo = true; loadAll(); } else if (S.src === 'binance' || token) loadAll(); else openSettings();
 }

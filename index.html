@@ -147,7 +147,7 @@ dialog::backdrop{background:#000a}
 <main>
   <div id="chartWrap">
    <div id="chartArea">
-    <div id="legend"><div class="lg1">Gold Spot / U.S. Dollar · <span id="lgTf">5</span> · OANDA</div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <span class="ver">app v18</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
+    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <span class="ver">app v19</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
     <canvas id="gridCv"></canvas>
     <div id="chart"></div>
     <button id="fsBtn" aria-label="Full screen chart"></button>
@@ -211,6 +211,8 @@ dialog::backdrop{background:#000a}
   <form class="dlg" id="setForm" method="dialog">
     <h2>Settings</h2>
     <p class="hint">Your OANDA token is stored on this device only and is sent only to OANDA.</p>
+    <label>Price source<select id="sSrc"><option value="oanda">OANDA XAU/USD (needs token)</option><option value="binance">Binance PAXG/USDT (no token, gold token)</option></select></label>
+    <p class="hint">Binance PAXG is a gold token. It moves with gold but can differ from your broker by a few dollars, and it also trades on weekends.</p>
     <label>OANDA API token<input id="sToken" type="password" autocomplete="off" placeholder="Paste your token here"></label>
     <div class="grid2">
       <label>Account<select id="sEnv"><option value="practice">Demo (practice)</option><option value="live">Live</option></select></label>
@@ -232,8 +234,8 @@ dialog::backdrop{background:#000a}
   </form>
 </dialog>
 
-<script src="lightweight-charts.standalone.production.js?v=18"></script>
-<script src="engine.js?v=18"></script>
-<script src="app.js?v=18"></script>
+<script src="lightweight-charts.standalone.production.js?v=19"></script>
+<script src="engine.js?v=19"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>

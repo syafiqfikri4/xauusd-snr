@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1F1E1D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Pine scripts · SnR Gold</title>
+<style>
+:root{--bg:#262624;--side:#1F1E1D;--card:#30302E;--line:#3D3D3A;--tx:#FAF9F5;--tx2:#C2C0B6;--acc:#D97757;--ok:#22c55e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{background:var(--side);border-bottom:1px solid var(--line);padding:14px 18px;display:flex;align-items:center;gap:12px}
+header h1{font:600 20px ui-serif,"New York",Georgia,serif;margin:0;flex:1}
+header a{color:var(--tx2);text-decoration:none;font-size:14px;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+main{max-width:760px;margin:0 auto;padding:16px}
+.help{color:var(--tx2);font-size:14px;margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.top{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.top h2{font:600 18px ui-serif,"New York",Georgia,serif;margin:0}
+.tag{font-size:12px;border-radius:99px;padding:2px 8px;border:1px solid var(--line);color:var(--tx2)}
+.tag.new{background:var(--acc);border-color:var(--acc);color:#fff}
+.meta{color:var(--tx2);font-size:13px;margin:4px 0 8px}
+.note{margin:0 0 12px;color:var(--tx)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button,.dl{font-family:inherit;font-weight:600;font-size:15px;border-radius:10px;padding:11px 16px;border:1px solid var(--line);background:transparent;color:var(--tx);cursor:pointer;text-decoration:none;display:inline-block}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;flex:1;min-width:160px}
+button.done{background:var(--ok);border-color:var(--ok)}
+pre{display:none;margin:12px 0 0;max-height:320px;overflow:auto;background:#1a1a19;border:1px solid var(--line);border-radius:10px;padding:10px;font:12px/1.4 ui-monospace,Menlo,monospace;color:var(--tx2);white-space:pre}
+pre.show{display:block}
+.steps{color:var(--tx2);font-size:14px;padding-left:20px;margin:6px 0 0}
+.err{color:#f87171}
+</style>
+</head>
+<body>
+<header><h1>Pine scripts</h1><a href="./">Back to app</a></header>
+<main>
+  <p class="help">Always the newest version. Tap <b>Copy script</b>, then paste in TradingView Pine Editor. <span id="upd"></span></p>
+  <div id="list"><div class="card">Loading…</div></div>
+  <div class="card" id="newsCard">
+    <div class="top"><h2>News times for Pine</h2><span class="tag">this week</span></div>
+    <p class="note" style="margin-top:6px">High-impact USD news in New York time. Copy, then paste into the indicator settings: <b>News &gt; High-impact USD news</b>. Signals are paused around these times. Update it once a week.</p>
+    <div class="meta" id="newsList">Loading…</div>
+    <div class="row"><button class="pri" id="newsCopy">Copy news times</button></div>
+  </div>
+  <div class="card">
+    <b>How to put it on TradingView</b>
+    <ol class="steps">
+      <li>Tap <b>Copy script</b> above.</li>
+      <li>TradingView: open the chart, tap <b>Pine Editor</b>.</li>
+      <li>Select all the old code, paste (replace everything).</li>
+      <li>Tap <b>Save</b>, then <b>Add to chart</b>.</li>
+    </ol>
+  </div>
+</main>
+<script>
+(function () {
+  var list = document.getElementById('list');
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function get(url) {
+    return fetch(url + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error(r.status + ' ' + url);
+      return r;
+    });
+  }
+  function copyText(txt) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(txt);
+    return new Promise(function (ok, bad) {
+      var ta = document.createElement('textarea');
+      ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, txt.length);
+      var done = false;
+      try { done = document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+      done ? ok() : bad(new Error('copy failed'));
+    });
+  }
+  // high-impact USD news, written in New York time for the Pine "News" input
+  (function () {
+    var box = document.getElementById('newsList'), btn = document.getElementById('newsCopy'), txt = '';
+    var fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    function ny(s) { var p = {}; fmt.formatToParts(new Date(s * 1000)).forEach(function (x) { p[x.type] = x.value; }); return p.year + '-' + p.month + '-' + p.day + ' ' + p.hour + ':' + p.minute; }
+    Promise.all(['news/history.json', 'news/thisweek.json'].map(function (f) { return get('https://raw.githubusercontent.com/syafiqfikri4/xauusd-snr/main/' + f).catch(function () { return get(f); }).then(function (r) { return r.json(); }).catch(function () { return { events: [] }; }); })).then(function (all) {
+      var seen = {}, list = [], now = Date.now() / 1000 - 86400;
+      all.forEach(function (d) { (d.events || []).forEach(function (e) { var k = e.title + e.t; if (e.country === 'USD' && e.impact === 'High' && e.t >= now && !seen[k]) { seen[k] = 1; list.push(e); } }); });
+      list.sort(function (a, b) { return a.t - b.t; });
+      var times = [];
+      list.forEach(function (e) { var s = ny(e.t); if (times.indexOf(s) < 0) times.push(s); });
+      txt = times.join('\n');
+      box.innerHTML = list.length ? list.map(function (e) { return esc(ny(e.t)) + ' NY · ' + esc(e.title); }).join('<br>') : 'No high-impact USD news found for this week yet.';
+    });
+    btn.onclick = function () {
+      if (!txt) return;
+      copyText(txt).then(function () { btn.textContent = 'Copied ✓'; btn.classList.add('done'); setTimeout(function () { btn.textContent = 'Copy news times'; btn.classList.remove('done'); }, 2500); });
+    };
+  })();
+  get('pine/scripts.json').then(function (r) { return r.json(); }).then(function (cfg) {
+    document.getElementById('upd').textContent = 'Last update: ' + cfg.updated + '.';
+    list.innerHTML = '';
+    cfg.scripts.forEach(function (s, i) {
+      var card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML =
+        '<div class="top"><h2>' + esc(s.name) + '</h2><span class="tag' + (i === 0 ? ' new' : '') + '">' + esc(s.tag || '') + '</span></div>' +
+        '<div class="meta">' + esc(s.date) + ' · <span class="lines">…</span></div>' +
+        '<p class="note">' + esc(s.note) + '</p>' +
+        '<div class="row"><button class="pri cp">Copy script</button><a class="dl" download="' + esc(s.file) + '" href="pine/' + encodeURIComponent(s.file) + '">Download .pine</a><button class="sh">View code</button></div>' +
+        '<pre></pre>';
+      list.appendChild(card);
+      var code = null;
+      var cp = card.querySelector('.cp'), pre = card.querySelector('pre');
+      var load = get('pine/' + encodeURIComponent(s.file)).then(function (r) { return r.text(); }).then(function (t) {
+        code = t;
+        pre.textContent = t;
+        card.querySelector('.lines').textContent = t.split('\n').length + ' lines';
+        return t;
+      }).catch(function (e) { card.querySelector('.lines').innerHTML = '<span class="err">could not load (' + esc(e.message) + ')</span>'; });
+      cp.onclick = function () {
+        if (code == null) { load.then(function () { if (code != null) cp.click(); }); return; }
+        copyText(code).then(function () {
+          cp.textContent = 'Copied ✓'; cp.classList.add('done');
+          setTimeout(function () { cp.textContent = 'Copy script'; cp.classList.remove('done'); }, 2500);
+        }).catch(function () {
+          pre.classList.add('show');
+          var rg = document.createRange(); rg.selectNodeContents(pre);
+          var sel = getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+          cp.textContent = 'Code selected: tap Copy';
+        });
+      };
+      card.querySelector('.sh').onclick = function () { pre.classList.toggle('show'); };
+    });
+  }).catch(function (e) {
+    list.innerHTML = '<div class="card err">Could not load the script list (' + esc(e.message) + '). Check your internet and reload.</div>';
+  });
+})();
+</script>
+</body>
+</html>

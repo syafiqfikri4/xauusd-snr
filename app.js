@@ -255,7 +255,7 @@ function drawIndicator(ts, right, h) {
         else { ctx.moveTo(x0, ty); ctx.lineTo(x0 - sz, ty - sz * 1.6); ctx.lineTo(x0 + sz, ty - sz * 1.6); }
         ctx.fill();
         if (s === last) {
-          const txt = (buy ? 'BUY' : 'SELL') + ' · ' + s.risk + (ai && ai.grade ? ' · AI ' + ai.grade : '') + (ai && ai.skip ? ' skip' : '');
+          const txt = (buy ? 'BUY' : 'SELL') + ' · ' + s.risk + (ai && ai.grade ? ' · AI ' + ai.grade : '') + (ai && ai.skip ? ' skip' : '') + (ai && ai.news ? ' · 📰 ' + ai.news : '');
           const ga = ctx.globalAlpha; ctx.globalAlpha = 1;
           tag(x0, buy ? ty + sz * 1.6 + 2 : ty - sz * 1.6 - 2, txt, ai && ai.skip ? '#5d5d5d' : ai && ai.grade === 'A' ? '#B8862B' : c, '#fff', buy ? 'up' : 'down');
           ctx.globalAlpha = ga;
@@ -302,6 +302,34 @@ function drawAiSetups(ts, right) {
     }
   }
 }
+// high-impact USD news windows (ai-news.js): light red band + name at the top
+function drawNews(ts, right, h) {
+  if (!window.AINews || !bars.length) return;
+  const W = window.AINews.windows(); if (!W.length) return;
+  const sec = SnR.TF_SEC[S.tf] || 300, lastI = bars.length - 1, lastT = bars[lastI].t;
+  const L = (tt) => { if (tt >= lastT) return lastI + (tt - lastT) / sec; let lo = 0, hi = lastI; while (lo < hi) { const m = (lo + hi) >> 1; if (bars[m].t < tt) lo = m + 1; else hi = m; } return lo - (bars[lo].t - tt) / sec; };
+  const top = 0, bot = h - ts.height(), used = [];
+  for (const w of W) {
+    if (w.t1 < bars[0].t) continue;
+    const vr = ts.getVisibleLogicalRange();
+    if (vr && (L(w.t0) > vr.to || L(w.t1) < vr.from)) continue;
+    const x1 = ts.logicalToCoordinate(L(w.t0)), x2 = ts.logicalToCoordinate(L(w.t1));
+    if (x1 == null || x2 == null || x2 < 0 || x1 > right) continue;
+    ctx.fillStyle = 'rgba(239,68,68,0.10)'; ctx.fillRect(x1, top, Math.max(2, x2 - x1), bot - top);
+    ctx.strokeStyle = 'rgba(239,68,68,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+    const xn = ts.logicalToCoordinate(L(w.t));
+    if (xn != null) { ctx.beginPath(); ctx.moveTo(xn, top); ctx.lineTo(xn, bot); ctx.stroke(); }
+    ctx.setLineDash([]);
+    // name next to the news time line, kept clear of the fullscreen button; stacked when two are close
+    ctx.font = F(11, 600);
+    const txt = 'NEWS ' + w.label, tw = ctx.measureText(txt).width;
+    const lx = Math.min(right - tw - 4, Math.max(56, (xn != null ? xn : x1) + 4));
+    let ly = bot - 8;
+    while (used.some((u) => Math.abs(u.x - lx) < u.w + 6 && u.y === ly)) ly -= 15;
+    used.push({ x: lx, y: ly, w: tw });
+    ctx.fillStyle = '#fca5a5'; ctx.fillText(txt, lx, ly);
+  }
+}
 function draw() {
   drawGrid();
   const w = cv.clientWidth, h = cv.clientHeight;
@@ -310,6 +338,7 @@ function draw() {
   const ts = chart.timeScale(), right = ts.width();
   const usedY = [];
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, right, h); ctx.clip();
+  drawNews(ts, right, h);
   if (res) { drawIndicator(ts, right, h); drawAiSetups(ts, right); }
   drawShapes(right);
   drawTables(right, h - ts.height());

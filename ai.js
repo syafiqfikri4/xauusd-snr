@@ -20,7 +20,7 @@
   const oldStudy = LS.get('snr.aiStudy', null);
   if (oldStudy && !Object.keys(studies).length) studies[oldStudy.tf + '|' + oldStudy.mode + '|' + (A.demo ? 'demo' : A.S.src)] = oldStudy;
   let study = studies[skey()] || null;
-  function pickStudy() { study = studies[skey()] || null; return study; }
+  function pickStudy() { study = studies[skey()] || null; if (window.AINews) AINews.setStudy(study && study.news); return study; }
   function saveStudy() {
     studies[skey()] = study;
     const keys = Object.keys(studies).sort((a, b) => studies[b].at - studies[a].at);
@@ -245,6 +245,7 @@
       log.unshift({ at: study.at, n: study.n, adopted, baseR: base.all.r, bestR: meth.find((m) => m.id === adopted).all.r, note: note.join(' · ') });
       log = log.slice(0, 30);
       LS.set('snr.aiLog', log);
+      if (window.AINews) { try { study.news = AINews.study(B, atr, items, SnR.TF_SEC[S.tf]); } catch (e) { study.news = null; } AINews.setStudy(study.news); }
       saveStudy();
       if (window.AIC) window.AIC.afterLearn({ B, r, spread, study, cx });
       setTimeout(() => explainNew(true), 0);
@@ -297,7 +298,8 @@
     // Manual mode: nothing is faded. Otherwise: no confirm candle (when the AI enters on confirm) or an active skip rule
     const C = window.AIC, manual = C && C.mode === 'manual';
     const rule = !manual && C ? C.ruleHit(v.f) : null;
-    return { grade: v.grade, g: v.g, up: v.up, n: v.n, c1, rule, skip: !manual && (!!rule || (study.adopted === 'confirm' && c1 === false)) };
+    const news = window.AINews ? AINews.nearSignal(s.t) : null;
+    return { grade: v.grade, g: v.g, up: v.up, n: v.n, c1, rule, news, skip: !manual && (!!rule || (study.adopted === 'confirm' && c1 === false)) };
   }
 
   // ---------- why did this setup work or fail ----------
@@ -334,9 +336,18 @@
     const en = `${win ? '✅' : '❌'} ${sd} ${when} ${win ? 'worked' : 'failed'} (${R}). ` + (pick.length
       ? 'Main reasons: ' + list('en') + '. '
       : (win ? 'No clear edge; an ordinary setup that worked. ' : 'No clear warning sign. The setup looked fine but price went against it; this is a normal loss. ')) + `Similar setups: ${up}/${near.length} worked (grade ${gradeOf(near.length ? up / near.length : 0)}).`;
+    const nw = window.AINews ? AINews.nearTrade(q.t, B, q.i, res.atr) : null;
+    let nMs = '', nEn = '';
+    if (nw) {
+      const when = nw.mins >= 0 ? nw.mins + ' min' : -nw.mins + ' min';
+      if (nw.kind === 'cal') { nMs = `📰 ${nw.name} keluar ${nw.mins >= 0 ? when + ' selepas' : when + ' sebelum'} entry. `; nEn = `📰 ${nw.name} came out ${nw.mins >= 0 ? when + ' after' : when + ' before'} entry. `; }
+      else { nMs = `📰 Spike ${nw.x.toFixed(1)}× biasa ${when} selepas entry (macam news). `; nEn = `📰 A ${nw.x.toFixed(1)}× spike ${when} after entry (news-like). `; }
+      if (!win) { nMs += 'Kemungkinan gagal sebab news, bukan sebab setup. '; nEn += 'Likely failed because of the news, not the setup. '; }
+    }
+    const ms2 = ms.replace('). ', '). ' + nMs), en2 = en.replace('). ', '). ' + nEn);
     const i0 = Math.max(0, q.i - 30), end = Math.min(B.length, q.i + 25);
-    const lesson = { kind: win ? 'good' : 'bad', t: q.t, side: q.side, zone: q.zoneTf, si: q.i - i0, bars: B.slice(i0, end).map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c })), en: q.en, sl: q.sl, tp: q.tp1, zl: q.zoneLo, zh: q.zoneHi, R: q.result.r, why: { ms, en } };
-    return { ms, en, win, lesson, sd, R };
+    const lesson = { kind: win ? 'good' : 'bad', t: q.t, side: q.side, zone: q.zoneTf, si: q.i - i0, bars: B.slice(i0, end).map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c })), en: q.en, sl: q.sl, tp: q.tp1, zl: q.zoneLo, zh: q.zoneHi, R: q.result.r, why: { ms: ms2, en: en2 } };
+    return { ms: ms2, en: en2, win, lesson, sd, R, news: !!nw };
   }
   function explainNew(initial) {
     const res = A.res; if (!res || !study || A.replay || study.tf !== A.S.tf || study.mode !== A.S.mode) return;
@@ -346,7 +357,7 @@
     for (const q of list) {
       explained.add(q.t + ':' + q.side + ':' + A.S.tf);
       const e = explainTrade(q); if (!e) continue;
-      feed.unshift({ at: Date.now(), ms: e.ms, en: e.en, kind: e.win ? 'win' : 'loss', lesson: e.lesson, ask: { ms: `Kenapa setup ${e.sd} ${mytDate(q.t * 1000)} ${e.win ? 'menjadi' : 'gagal'} (${e.R})?`, en: `Why did the ${e.sd} setup at ${mytDate(q.t * 1000)} ${e.win ? 'work' : 'fail'} (${e.R})?` } });
+      feed.unshift({ at: Date.now(), ms: e.ms, en: e.en, kind: e.win ? 'win' : 'loss', news: e.news, lesson: e.lesson, ask: { ms: `Kenapa setup ${e.sd} ${mytDate(q.t * 1000)} ${e.win ? 'menjadi' : 'gagal'} (${e.R})?`, en: `Why did the ${e.sd} setup at ${mytDate(q.t * 1000)} ${e.win ? 'work' : 'fail'} (${e.R})?` } });
       added++;
     }
     if (added) {
@@ -507,6 +518,8 @@
       h += `<div style="margin-top:8px;border-top:1px solid rgba(var(--goldRGB),.18);padding-top:6px"><div class="aiNote" style="margin:0 0 4px;color:var(--gold);font-weight:700">${t('UPDATE AI', 'AI UPDATES')}</div>` +
         feed.slice(0, 5).map((e, k) => `<div style="display:flex;gap:6px;font-size:12.5px;line-height:1.35;margin:4px 0"><span style="color:var(--mute);flex:none">${mytDate(e.at).split(' ')[1]}</span><span><span style="color:${col[e.kind] || 'var(--ink2)'}">${esc(lang === 'ms' ? e.ms : e.en)}</span>${e.lesson ? `<br><button type="button" class="aiLink" data-fl="${k}">${t('Lihat gambar', 'See picture')}</button>` : ''}${e.ask ? ` <button type="button" class="aiLink" data-fa="${k}">${t('Tanya AI kenapa', 'Ask AI why')}</button>` : ''}</span></div>`).join('') + '</div>';
     }
+    const nl = window.AINews ? AINews.cardLine() : '';
+    if (nl) h += `<button type="button" class="aiLink" id="aiNewsLine" style="display:block;text-align:left;text-decoration:none;color:var(--ink2);margin:8px 0 0;font-size:12.5px">${nl} <span style="color:var(--gold)">›</span></button>`;
     const ml = mapLine();
     if (ml) h += `<button type="button" class="aiLink" id="aiMapLine" style="display:block;text-align:left;text-decoration:none;color:var(--ink2);margin:8px 0 0;font-size:12.5px">${ml} <span style="color:var(--gold)">›</span></button>`;
     if (study && window.AIC) h += `<button type="button" class="aiLink" id="aiCtlLine" style="display:block;text-align:left;text-decoration:none;color:var(--ink2);margin:8px 0 0;font-size:12.5px;line-height:1.4">${window.AIC.cardLine()} <span style="color:var(--gold)">›</span></button>`;
@@ -515,6 +528,7 @@
     $('aiOpen').onclick = () => openLab('learn');
     const cl = $('aiCtlLine'); if (cl) cl.onclick = () => openLab('ctl');
     const mlb = $('aiMapLine'); if (mlb) mlb.onclick = () => openLab('map');
+    const nlb = $('aiNewsLine'); if (nlb) nlb.onclick = () => openLab('news');
     card.querySelectorAll('[data-fl]').forEach((b) => (b.onclick = () => { const e = feed[+b.dataset.fl]; if (e && e.lesson) openLab('lesson', e.lesson); }));
     card.querySelectorAll('[data-fa]').forEach((b) => (b.onclick = () => { const e = feed[+b.dataset.fa]; if (e && e.ask) openAsk(lang === 'ms' ? e.ask.ms : e.ask.en); }));
     const ab = $('aiAskCard'); if (ab) ab.onclick = () => openAsk('');
@@ -524,7 +538,7 @@
   function render() {
     if (!dlg.open && !document.contains(dlg)) return;
     $('aiLang').textContent = lang === 'ms' ? 'BM' : 'EN';
-    const tabs = [['learn', t('Apa AI belajar', 'What AI learned')], ['map', t('Peta TF', 'TF map')], ['ctl', t('Kawal AI', 'AI Control')], ['setups', t('Setup AI', 'AI setups')], ['plan', t('Plan live', 'Live plan')], ['lesson', t('Lesson', 'Lessons')], ['log', t('Log', 'Log')]];
+    const tabs = [['learn', t('Apa AI belajar', 'What AI learned')], ['map', t('Peta TF', 'TF map')], ['news', 'News'], ['ctl', t('Kawal AI', 'AI Control')], ['setups', t('Setup AI', 'AI setups')], ['plan', t('Plan live', 'Live plan')], ['lesson', t('Lesson', 'Lessons')], ['log', t('Log', 'Log')]];
     $('aiTabs').innerHTML = tabs.map(([k, n]) => `<button type="button" data-k="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('');
     $('aiTabs').onclick = (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) { tab = k; stopPlayer(); render(); } };
     const body = $('aiBody');
@@ -535,6 +549,7 @@
     if (!study) { body.innerHTML = h + (learning ? '' : `<button class="aiBtn pri" type="button" id="aiLearn">${t('Mula belajar', 'Start learning')}</button>`); bindLearn(); return; }
     if (tab === 'learn') h += learnTab();
     else if (tab === 'map') h += mapTab();
+    else if (tab === 'news') h += window.AINews ? AINews.tab() : '';
     else if (tab === 'ctl' && window.AIC) h += window.AIC.ctlTab();
     else if (tab === 'setups' && window.AIC) h += window.AIC.setupTab();
     else if (tab === 'plan') h += planTab();
@@ -880,6 +895,8 @@ How to answer:
   // ---------- hooks from app.js ----------
   let lastSigKey = '';
   window.AI = {
+    openTab(k) { openLab(k); },
+    newsChanged() { renderCard(); if (dlg.open && tab === 'news') render(); },
     onCompute(initial) {
       if (window.AIC) window.AIC.onCompute(initial);
       renderCard();

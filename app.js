@@ -276,6 +276,29 @@ function drawIndicator(ts, right, h) {
     }
   }
 }
+// setups the AI invented (ai-control.js): purple diamonds, hollow while still on paper; lines + tag on the latest
+function drawAiSetups(ts, right) {
+  const list = window.AIC ? window.AIC.signals() : [];
+  if (!list.length) return;
+  const X = (i) => ts.logicalToCoordinate(i), Y = (p) => cs.priceToCoordinate(p);
+  const P = '#9c6bff', last = list[list.length - 1];
+  for (const g of list) {
+    const b = bars[g.i], x = X(g.i);
+    if (!b || x == null || x < -20 || x > right + 20) continue;
+    const buy = g.side === 1, y = buy ? Y(b.l) + 22 : Y(b.h) - 22, r = 6;
+    if (y == null) continue;
+    ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath();
+    if (g.stage === 'live') { ctx.fillStyle = P; ctx.fill(); } else { ctx.strokeStyle = P; ctx.lineWidth = 1.5; ctx.stroke(); }
+    if (g === last) {
+      const x2 = X(g.i + 20);
+      if (S.shLines && x2 != null) {
+        const ln = (p, col, dash) => { const yy = Y(p); if (yy == null) return; ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash(dash ? [4, 4] : []); ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x2, yy); ctx.stroke(); };
+        ln(g.en, P, false); ln(g.sl, rgba(TV.red, 0.8), true); ln(g.tp, rgba(TV.lime, 0.8), true); ctx.setLineDash([]);
+      }
+      tag(x, buy ? y + r + 2 : y - r - 2, '◆ AI ' + (buy ? 'BUY' : 'SELL') + (g.stage === 'live' ? '' : ' · paper'), P, '#fff', buy ? 'up' : 'down');
+    }
+  }
+}
 function draw() {
   drawGrid();
   const w = cv.clientWidth, h = cv.clientHeight;
@@ -284,7 +307,7 @@ function draw() {
   const ts = chart.timeScale(), right = ts.width();
   const usedY = [];
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, right, h); ctx.clip();
-  if (res) drawIndicator(ts, right, h);
+  if (res) { drawIndicator(ts, right, h); drawAiSetups(ts, right); }
   drawShapes(right);
   drawTables(right, h - ts.height());
   if (selX != null) {
@@ -1104,7 +1127,7 @@ function renderSpeed() {
 }
 
 // ---------- compute + render ----------
-const engSettings = () => ({ mode: S.mode, showRisk: +S.showRisk, acctBal: +S.acctBal, riskPct: +S.riskPct, maxOpen: +S.maxOpen, exitMode: S.exitMode, spreadUsd: +S.spreadUsd, nShow: +S.nShow, tlNum: +S.tlNum, tlExt: +S.tlExt, tlLook: +S.tlLook || 300 });
+const engSettings = () => ({ mode: S.mode, showRisk: +S.showRisk, acctBal: +S.acctBal, riskPct: +S.riskPct, maxOpen: +S.maxOpen, exitMode: S.exitMode, spreadUsd: +S.spreadUsd, nShow: +S.nShow, tlNum: +S.tlNum, tlExt: +S.tlExt, tlLook: +S.tlLook || 300, rec: true });
 function compute(initial) {
   const closed = bars.filter((b) => b.done !== false);
   lastClosedT = closed.length ? closed[closed.length - 1].t : 0;

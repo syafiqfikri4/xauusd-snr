@@ -133,7 +133,7 @@
     try {
       const { B, htf } = await fetchHistory();
       const S = A.S, spread = +S.spreadUsd || 0;
-      const r = SnR.run(B, S.tf, htf, Object.assign({}, A.engSettings(), { showRisk: 2 }));
+      const r = SnR.run(B, S.tf, htf, Object.assign({}, A.engSettings(), { showRisk: 2, rec: true }));
       const atr = r.atr, items = [];
       for (const s of r.signals) {
         const o = outcome(B, atr, s);
@@ -171,7 +171,7 @@
         dip03: good.length ? good.filter((x) => x.dip >= 0.3).length / good.length : 0, atrPips: median(items.map((x) => x.atrPips)),
         pathG: mid(good), pathB: mid(bad), nG: good.length, nB: bad.length,
         meth, adopted, cond, cut,
-        items: items.map((x) => ({ t: x.t, f: x.f, good: x.good, c1: x.c1, p: x.path.slice(0, 13), r: x.R.close })),
+        items: items.map((x) => ({ t: x.t, f: x.f, good: x.good, c1: x.c1, p: x.path.slice(0, 13), r: x.R.close, rm: x.R[adopted] === undefined ? null : x.R[adopted] })),
         lessons: makeLessons(B, atr, items),
       };
       // learning log
@@ -185,6 +185,7 @@
       log = log.slice(0, 30);
       LS.set('snr.aiLog', log);
       LS.set('snr.aiStudy', study);
+      if (window.AIC) window.AIC.afterLearn({ B, r, spread, study });
       setTimeout(() => explainNew(true), 0);
       addFeed(() => t(`Siap belajar ${study.n} setup (${study.tradingDays} hari). Entry terbaik: ${mName(adopted)}. Candle 1 ikut arah: ${pct(study.c1w.g)} menjadi, lawan arah: ${pct(study.c1a.g)}.`, `Studied ${study.n} setups (${study.tradingDays} days). Best entry: ${mName(adopted)}. Candle 1 with you: ${pct(study.c1w.g)} worked, against: ${pct(study.c1a.g)}.`), 'learn');
     } catch (e) {
@@ -227,12 +228,15 @@
     if (!v) {
       const near = similar(features(B, A.res.atr, s));
       const g = near.length ? near.filter((x) => x.good).length / near.length : 0;
-      v = { grade: gradeOf(g), g, up: near.filter((x) => x.good).length, n: near.length };
+      v = { grade: gradeOf(g), g, up: near.filter((x) => x.good).length, n: near.length, f: features(B, A.res.atr, s) };
       sigCache.set(key, v);
     }
     const b1 = B[s.i + 1];
     const c1 = b1 && b1.done !== false ? (b1.c - B[s.i].c) * s.side > 0 : null;
-    return { grade: v.grade, g: v.g, up: v.up, n: v.n, c1, skip: v.grade === 'C' || (study.adopted === 'confirm' && c1 === false) };
+    // Manual mode: nothing is faded. Otherwise: no confirm candle (when the AI enters on confirm) or an active skip rule
+    const C = window.AIC, manual = C && C.mode === 'manual';
+    const rule = !manual && C ? C.ruleHit(v.f) : null;
+    return { grade: v.grade, g: v.g, up: v.up, n: v.n, c1, rule, skip: !manual && (!!rule || (study.adopted === 'confirm' && c1 === false)) };
   }
 
   // ---------- why did this setup work or fail ----------
@@ -440,9 +444,11 @@
       h += `<div style="margin-top:8px;border-top:1px solid rgba(232,181,71,.18);padding-top:6px"><div class="aiNote" style="margin:0 0 4px;color:#E8B547;font-weight:700">${t('UPDATE AI', 'AI UPDATES')}</div>` +
         feed.slice(0, 5).map((e, k) => `<div style="display:flex;gap:6px;font-size:12.5px;line-height:1.35;margin:4px 0"><span style="color:var(--mute);flex:none">${mytDate(e.at).split(' ')[1]}</span><span><span style="color:${col[e.kind] || '#d6d0c2'}">${esc(lang === 'ms' ? e.ms : e.en)}</span>${e.lesson ? `<br><button type="button" class="aiLink" data-fl="${k}">${t('Lihat gambar', 'See picture')}</button>` : ''}${e.ask ? ` <button type="button" class="aiLink" data-fa="${k}">${t('Tanya AI kenapa', 'Ask AI why')}</button>` : ''}</span></div>`).join('') + '</div>';
     }
+    if (study && window.AIC) h += `<button type="button" class="aiLink" id="aiCtlLine" style="display:block;text-align:left;text-decoration:none;color:#d6d0c2;margin:8px 0 0;font-size:12.5px;line-height:1.4">${window.AIC.cardLine()} <span style="color:#E8B547">›</span></button>`;
     h += `<div class="aiCardBtns"><button class="aiBtn pri" type="button" id="aiOpen">AI Lab</button><button class="aiBtn" type="button" id="aiOpenLesson">${t('Lesson', 'Lessons')}</button><button class="aiBtn" type="button" id="aiAskCard">${t('Tanya AI', 'Ask AI')}</button></div>`;
     card.innerHTML = h;
     $('aiOpen').onclick = () => openLab('learn');
+    const cl = $('aiCtlLine'); if (cl) cl.onclick = () => openLab('ctl');
     card.querySelectorAll('[data-fl]').forEach((b) => (b.onclick = () => { const e = feed[+b.dataset.fl]; if (e && e.lesson) openLab('lesson', e.lesson); }));
     card.querySelectorAll('[data-fa]').forEach((b) => (b.onclick = () => { const e = feed[+b.dataset.fa]; if (e && e.ask) openAsk(lang === 'ms' ? e.ask.ms : e.ask.en); }));
     const ab = $('aiAskCard'); if (ab) ab.onclick = () => openAsk('');
@@ -452,7 +458,7 @@
   function render() {
     if (!dlg.open && !document.contains(dlg)) return;
     $('aiLang').textContent = lang === 'ms' ? 'BM' : 'EN';
-    const tabs = [['learn', t('Apa AI belajar', 'What AI learned')], ['plan', t('Plan live', 'Live plan')], ['lesson', t('Lesson', 'Lessons')], ['log', t('Log', 'Log')]];
+    const tabs = [['learn', t('Apa AI belajar', 'What AI learned')], ['ctl', t('Kawal AI', 'AI Control')], ['setups', t('Setup AI', 'AI setups')], ['plan', t('Plan live', 'Live plan')], ['lesson', t('Lesson', 'Lessons')], ['log', t('Log', 'Log')]];
     $('aiTabs').innerHTML = tabs.map(([k, n]) => `<button type="button" data-k="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('');
     $('aiTabs').onclick = (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) { tab = k; stopPlayer(); render(); } };
     const body = $('aiBody');
@@ -462,11 +468,14 @@
     if (learnErr) h += `<div class="aiWarn">${esc(learnErr)}</div>`;
     if (!study) { body.innerHTML = h + (learning ? '' : `<button class="aiBtn pri" type="button" id="aiLearn">${t('Mula belajar', 'Start learning')}</button>`); bindLearn(); return; }
     if (tab === 'learn') h += learnTab();
+    else if (tab === 'ctl' && window.AIC) h += window.AIC.ctlTab();
+    else if (tab === 'setups' && window.AIC) h += window.AIC.setupTab();
     else if (tab === 'plan') h += planTab();
     else if (tab === 'lesson') h += lessonTab();
     else h += logTab();
     body.innerHTML = h;
     bindLearn();
+    if ((tab === 'ctl' || tab === 'setups') && window.AIC) window.AIC.bind(body, () => { render(); renderCard(); });
     if (tab === 'lesson') initPlayer();
   }
   function bindLearn() { const b = $('aiLearn'); if (b) b.onclick = () => learn(true); }
@@ -769,6 +778,7 @@ How to answer:
   let lastSigKey = '';
   window.AI = {
     onCompute(initial) {
+      if (window.AIC) window.AIC.onCompute(initial);
       renderCard();
       if (dlg.open && tab === 'plan') render();
       if (initial && study && (study.tf !== A.S.tf || study.mode !== A.S.mode)) setTimeout(() => learn(false), 1500);
@@ -791,7 +801,9 @@ How to answer:
         notify('AI: ' + msg(), 'ai-c1-' + key); addFeed(msg, 'warn');
       }
     },
-    learn, open: openLab, signalInfo,
+    learn, open: openLab, signalInfo, t, notify, mytDate,
+    addFeed: (fn, kind) => addFeed(fn, kind),
+    get study() { return study; },
   };
   renderCard();
   // learn on start (if the last study is old) and every 6 hours while the app is open

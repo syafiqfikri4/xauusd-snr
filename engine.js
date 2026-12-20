@@ -185,12 +185,23 @@
     }
 
     let trades = [], closed = [], signals = [], lastSig = -1000;
+    const rec = s.rec ? [] : null;
 
     for (let i = 0; i < chart.length; i++) {
       const b = chart[i];
       D = bucket(days, dayKey(b.t), 7); W = bucket(weeks, weekKey(b.t), 4);
       feed(1, b.t); if (Z.bOn) feed(2, b.t);
       while (zones.length > 60) zones.shift();
+      if (rec) {
+        // nearest support / resistance at this bar (used by the AI to look for new setups)
+        let su = null, re = null, ds = 1e18, dr = 1e18;
+        for (const z of zones) {
+          if (z.side === 1) { const d = Math.abs(b.c - z.hi); if (d < ds) { ds = d; su = z; } }
+          else { const d = Math.abs(z.lo - b.c); if (d < dr) { dr = d; re = z; } }
+        }
+        const pk = (z) => (z ? { lo: z.lo, hi: z.hi, src: z.src, test: z.test, flip: z.flip } : null);
+        rec.push({ s: pk(su), r: pk(re) });
+      }
 
       const A = atrC[i] || 0, E = e50[i];
       const rng = b.h - b.l;
@@ -350,7 +361,7 @@
     }
     const tlines = chart.length ? trends(pls, true).concat(trends(phs, false)) : [];
     return {
-      tlines, srBars: srBars.slice(-160),
+      tlines, srBars: srBars.slice(-160), rec,
       zones: shown, signals, trades, closed, days, weeks, tot, ema: e50, atr: atrC,
       info: { nmA, nmB, bOn: Z.bOn, upNow, inZone: shown.some((z) => z.inZone), inSess: last ? (!Z.sessOn || inSession(last.t, s)) : true, tfA: Z.a, tfB: Z.b },
     };

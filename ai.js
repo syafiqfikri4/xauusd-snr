@@ -373,6 +373,8 @@
   .aiTop{display:flex;align-items:center;gap:8px;justify-content:space-between}
   .aiTabs{display:flex;gap:6px;margin:10px 0;overflow-x:auto}
   .aiTabs button,.aiBtn{height:34px;padding:0 12px;border-radius:8px;border:1px solid rgba(232,181,71,.35);background:transparent;color:#d9c48f;font-weight:600;font-size:13px;white-space:nowrap}
+  .aiCardBtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:6px;margin-top:8px}
+  .aiCardBtns .aiBtn{min-width:0;padding:0 6px;overflow:hidden;text-overflow:ellipsis}
   .aiTabs button.on,.aiBtn.pri{background:linear-gradient(#f3d27a,#c99a33);color:#1a1405;border-color:transparent}
   .aiCard{background:linear-gradient(160deg,#1d1a14,#121110);border:1px solid rgba(232,181,71,.3);border-radius:12px;padding:10px 12px;margin-bottom:10px}
   .aiCard h3{margin:0 0 6px;font-size:12px;color:#E8B547;text-transform:uppercase;letter-spacing:.5px}
@@ -438,7 +440,7 @@
       h += `<div style="margin-top:8px;border-top:1px solid rgba(232,181,71,.18);padding-top:6px"><div class="aiNote" style="margin:0 0 4px;color:#E8B547;font-weight:700">${t('UPDATE AI', 'AI UPDATES')}</div>` +
         feed.slice(0, 5).map((e, k) => `<div style="display:flex;gap:6px;font-size:12.5px;line-height:1.35;margin:4px 0"><span style="color:var(--mute);flex:none">${mytDate(e.at).split(' ')[1]}</span><span><span style="color:${col[e.kind] || '#d6d0c2'}">${esc(lang === 'ms' ? e.ms : e.en)}</span>${e.lesson ? `<br><button type="button" class="aiLink" data-fl="${k}">${t('Lihat gambar', 'See picture')}</button>` : ''}${e.ask ? ` <button type="button" class="aiLink" data-fa="${k}">${t('Tanya AI kenapa', 'Ask AI why')}</button>` : ''}</span></div>`).join('') + '</div>';
     }
-    h += `<div style="display:flex;gap:6px;margin-top:8px"><button class="aiBtn pri" type="button" id="aiOpen">${t('Buka AI Lab', 'Open AI Lab')}</button><button class="aiBtn" type="button" id="aiOpenLesson">${t('Lesson', 'Lessons')}</button><button class="aiBtn" type="button" id="aiAskCard">${t('Tanya AI', 'Ask AI')}</button></div>`;
+    h += `<div class="aiCardBtns"><button class="aiBtn pri" type="button" id="aiOpen">AI Lab</button><button class="aiBtn" type="button" id="aiOpenLesson">${t('Lesson', 'Lessons')}</button><button class="aiBtn" type="button" id="aiAskCard">${t('Tanya AI', 'Ask AI')}</button></div>`;
     card.innerHTML = h;
     $('aiOpen').onclick = () => openLab('learn');
     card.querySelectorAll('[data-fl]').forEach((b) => (b.onclick = () => { const e = feed[+b.dataset.fl]; if (e && e.lesson) openLab('lesson', e.lesson); }));

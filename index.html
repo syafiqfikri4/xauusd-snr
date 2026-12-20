@@ -154,15 +154,24 @@ dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(
 /* v27: compact one-row toolbar */
 #tools{flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:8px 10px;position:relative;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 #tools::-webkit-scrollbar{display:none}
-.tool{height:42px;min-width:42px;flex:none;padding:0 11px;font-size:13px;white-space:nowrap}
-.tool[data-tool]{width:42px;padding:0;justify-content:center}
+.tool{height:40px;min-width:40px;flex:none;padding:0 10px;font-size:13px;white-space:nowrap}
+.tool[data-tool]{width:40px;padding:0;justify-content:center}
 .tool[data-tool] .lbl{display:none}
 #tools .sw{width:26px;height:26px;flex:none}
 #tools .sep{flex:none;height:26px}
 #replayBtn .lbl,#gridBtn .lbl,#undoBtn .lbl{display:none}
-#replayBtn,#gridBtn,#undoBtn{width:42px;padding:0;justify-content:center}
-#tools{gap:5px}
+#replayBtn,#gridBtn,#undoBtn{width:40px;padding:0;justify-content:center}
+#tools{gap:4px}
 #toolHint{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;flex-basis:auto;background:rgba(20,17,10,.95);border:1px solid rgba(232,181,71,.35);border-radius:8px;padding:6px 10px;z-index:20;white-space:nowrap;pointer-events:none}
+/* v27: one-row header on wide screens */
+@media (min-width:821px) and (orientation:landscape){
+  header{flex-wrap:nowrap;gap:8px;padding:8px 12px}
+  header .tfs button{min-width:40px;height:34px;padding:0 7px}
+  header .pill{height:34px;padding:0 10px}
+  header .iconbtn{width:36px;height:36px}
+  header .right{gap:8px;flex:none}
+  #status{white-space:nowrap}
+}
 </style>
 </head>
 <body>

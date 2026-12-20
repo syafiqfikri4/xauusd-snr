@@ -185,6 +185,7 @@
       log = log.slice(0, 30);
       LS.set('snr.aiLog', log);
       LS.set('snr.aiStudy', study);
+      addFeed(() => t(`Siap belajar ${study.n} setup (${study.tradingDays} hari). Entry terbaik: ${mName(adopted)}. Candle 1 ikut arah: ${pct(study.c1w.g)} menjadi, lawan arah: ${pct(study.c1a.g)}.`, `Studied ${study.n} setups (${study.tradingDays} days). Best entry: ${mName(adopted)}. Candle 1 with you: ${pct(study.c1w.g)} worked, against: ${pct(study.c1a.g)}.`), 'learn');
     } catch (e) {
       learnErr = (e && e.message) || String(e);
     } finally {
@@ -236,6 +237,10 @@
     return { s, f, near, up, en, sl, tp, how, age, c1, skip, conf: g >= 0.65 ? t('Tinggi', 'High') : g >= 0.5 ? t('Sederhana', 'Medium') : t('Rendah', 'Low'), g };
   }
 
+  // AI updates feed (side panel), kept in both languages
+  let feed = LS.get('snr.aiFeed', []);
+  function both(fn) { const L0 = lang; lang = 'ms'; const a = fn(); lang = 'en'; const b = fn(); lang = L0; return { ms: a, en: b }; }
+  function addFeed(fn, kind) { const m = both(fn); feed.unshift({ at: Date.now(), ms: m.ms, en: m.en, kind: kind || '' }); feed = feed.slice(0, 20); LS.set('snr.aiFeed', feed); renderCard(); }
   function notify(txt, tag) {
     const b = $('banner');
     if (b) { b.textContent = txt; b.style.background = '#8a6a1f'; b.style.display = 'block'; setTimeout(() => (b.style.display = 'none'), 12000); }
@@ -320,8 +325,8 @@
   }
   const card = document.createElement('div');
   card.className = 'card'; card.id = 'aiCard';
-  const sig = $('sigCard');
-  if (sig) sig.parentNode.insertBefore(card, sig.nextSibling);
+  const top = $('infoCard');
+  if (top) top.parentNode.insertBefore(card, top);
 
   function openLab(which) {
     if (which) tab = which;
@@ -342,6 +347,12 @@
     } else if (study) {
       h += `<p class="aiP" style="margin-top:6px">${t('Cara entry terbaik', 'Best entry')}: <b>${esc(mName(study.adopted))}</b></p><p class="aiNote" style="margin:0">${t('Tunggu setup baru. AI akan beri plan entry di sini.', 'Waiting for a new setup. The AI plan shows here.')}</p>`;
     } else h += `<p class="aiNote">${t('Tekan untuk AI kaji setup anda.', 'Tap to let the AI study your setups.')}</p>`;
+    if (study && !L) h += `<p class="aiNote" style="margin:2px 0 0">${t('Candle 1 ikut arah', 'Candle 1 with you')}: <b style="color:#4cc9b0">${pct(study.c1w.g)}</b> · ${t('lawan arah', 'against')}: <b style="color:#ff8a87">${pct(study.c1a.g)}</b> ${t('menjadi', 'worked')}</p>`;
+    if (feed.length) {
+      const col = { buy: '#4cc9b0', sell: '#ff8a87', warn: '#ff8a87', ok: '#4cc9b0', learn: '#E8B547' };
+      h += `<div style="margin-top:8px;border-top:1px solid rgba(232,181,71,.18);padding-top:6px"><div class="aiNote" style="margin:0 0 4px;color:#E8B547;font-weight:700">${t('UPDATE AI', 'AI UPDATES')}</div>` +
+        feed.slice(0, 4).map((e) => `<div style="display:flex;gap:6px;font-size:12.5px;line-height:1.35;margin:3px 0"><span style="color:var(--mute);flex:none">${mytDate(e.at).split(' ')[1]}</span><span style="color:${col[e.kind] || '#d6d0c2'}">${esc(lang === 'ms' ? e.ms : e.en)}</span></div>`).join('') + '</div>';
+    }
     h += `<div style="display:flex;gap:6px;margin-top:8px"><button class="aiBtn pri" type="button" id="aiOpen">${t('Buka AI Lab', 'Open AI Lab')}</button><button class="aiBtn" type="button" id="aiOpenLesson">${t('Lesson', 'Lessons')}</button></div>`;
     card.innerHTML = h;
     $('aiOpen').onclick = () => openLab('learn');
@@ -542,11 +553,17 @@
       const key = L.s.t + ':' + L.s.side;
       if (key !== lastSigKey && L.age === 0) {
         lastSigKey = key;
-        notify(`AI: ${L.s.side === 1 ? 'BUY' : 'SELL'} · ${L.how ? L.how + ' · ' : ''}Entry ${fmt(L.en)} SL ${fmt(L.sl)} TP ${fmt(L.tp)} · ${L.up}/${L.near.length} ${t('setup serupa menjadi', 'similar setups worked')}`, 'ai-' + key);
+        const msg = () => `${L.s.side === 1 ? 'BUY' : 'SELL'} · ${liveSetup().how ? liveSetup().how + ' · ' : ''}${L.skip ? '' : `Entry ${fmt(L.en)} SL ${fmt(L.sl)} TP ${fmt(L.tp)} · `}${L.up}/${L.near.length} ${t('setup serupa menjadi', 'similar setups worked')}`;
+        notify('AI: ' + msg(), 'ai-' + key); addFeed(msg, L.s.side === 1 ? 'buy' : 'sell');
+      }
+      if (L.age === 1 && L.c1 === true && !warned.has(key)) {
+        warned.add(key);
+        addFeed(() => t(`Candle 1 ikut arah: ${pct(study.c1w.g)} setup macam ni menjadi.`, `Candle 1 went your way: ${pct(study.c1w.g)} of setups like this worked.`) + (study.adopted === 'confirm' ? ' ' + t('Entry pada harga tutup candle 1.', 'Entry at candle 1 close.') : ''), 'ok');
       }
       if (L.age === 1 && L.c1 === false && !warned.has(key)) {
         warned.add(key);
-        notify(t(`AI: candle 1 lawan arah. Cuma ${pct(study.c1a.g)} setup macam ni menjadi. Pertimbang keluar awal.`, `AI: candle 1 went against you. Only ${pct(study.c1a.g)} of setups like this worked. Consider exiting early.`), 'ai-c1-' + key);
+        const msg = () => t(`Candle 1 lawan arah. Cuma ${pct(study.c1a.g)} setup macam ni menjadi. Pertimbang keluar awal.`, `Candle 1 went against you. Only ${pct(study.c1a.g)} of setups like this worked. Consider exiting early.`);
+        notify('AI: ' + msg(), 'ai-c1-' + key); addFeed(msg, 'warn');
       }
     },
     learn, open: openLab,

@@ -751,7 +751,7 @@ $('rpExit').addEventListener('click', () => { if (cv.dataset.sel) endSelect(fals
 
 // ---------- data ----------
 function msg(t) { const m = $('msg'); m.textContent = t || ''; m.style.display = t ? 'block' : 'none'; }
-function status(txt, col) { $('statusTxt').textContent = txt; $('dot').style.background = col; }
+function status(txt, col) { $('statusTxt').textContent = txt.split(' · ')[0]; $('status').title = txt; $('status').setAttribute('aria-label', txt); $('dot').style.background = col; }
 
 async function oanda(tf, count) {
   const base = S.proxy ? S.proxy.replace(/\/$/, '') : HOSTS[S.env];

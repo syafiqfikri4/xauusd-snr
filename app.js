@@ -920,6 +920,42 @@ async function binance(tf, count) {
   }
   return out;
 }
+// Binance live trades (WebSocket): every trade updates the forming candle at once; REST poll still closes candles
+const BN_WS = ['wss://data-stream.binance.vision/ws/paxgusdt@aggTrade', 'wss://stream.binance.com:9443/ws/paxgusdt@aggTrade'];
+let bnWs = null, bnWsHost = 0, bnWsRetry = null, bnWsLive = false, tickPend = false, bnWsGen = 0;
+function bnStreamStop() { bnWsGen++; clearTimeout(bnWsRetry); bnWsLive = false; if (bnWs) { try { bnWs.close(); } catch (e) {} bnWs = null; } }
+function bnStream() {
+  bnStreamStop();
+  if (demo || S.src !== 'binance' || !window.WebSocket) return;
+  const gen = bnWsGen;
+  let ws;
+  try { ws = new WebSocket(BN_WS[bnWsHost % BN_WS.length]); } catch (e) { return; }
+  bnWs = ws;
+  ws.onopen = () => { if (gen === bnWsGen) bnWsLive = true; };
+  ws.onmessage = (ev) => {
+    if (gen !== bnWsGen) return;
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    const p = +m.p; if (!(p > 0)) return;
+    applyTick(p, Math.floor(m.T / 1000));
+  };
+  ws.onclose = () => {
+    if (gen !== bnWsGen) return;
+    bnWsLive = false; bnWsHost++;
+    bnWsRetry = setTimeout(() => { if (gen === bnWsGen) bnStream(); }, 3000);
+  };
+  ws.onerror = () => { try { ws.close(); } catch (e) {} };
+}
+function applyTick(p, t) {
+  const L = allBars[allBars.length - 1]; if (!L) return;
+  const k = Math.floor(t / SnR.TF_SEC[S.tf]) * SnR.TF_SEC[S.tf];
+  if (k !== L.t) return; // a new candle: the REST poll opens it and runs the indicator
+  L.c = p; if (p > L.h) L.h = p; if (p < L.l) L.l = p;
+  const M = m1[m1.length - 1];
+  if (M && Math.floor(t / 60) * 60 === M.t) { M.c = p; if (p > M.h) M.h = p; if (p < M.l) M.l = p; }
+  if (replay || tickPend || document.hidden) return;
+  tickPend = true;
+  requestAnimationFrame(() => { tickPend = false; if (!replay && !busy) updateLive(); });
+}
 const srcName = () => (demo ? 'sample data' : S.src === 'binance' ? 'Binance PAXG' : S.src === 'capital' ? 'Capital.com ' + (S.env === 'live' ? 'live' : 'demo') : S.src === 'ctrader' ? 'cTrader ' + (S.env === 'live' ? 'live' : 'demo') : 'OANDA ' + (S.env === 'live' ? 'live' : 'demo'));
 const connected = () => demo || S.src === 'binance' || (S.src === 'capital' ? !!(cap.key && cap.id && cap.pw) : S.src === 'ctrader' ? !!(ct.cid && ct.sec && ct.tok) : !!token);
 
@@ -979,12 +1015,13 @@ async function loadAll() {
     errCount = 0;
     pollTimer = setInterval(poll, demo ? 1500 : S.src === 'binance' ? 2000 : S.src === 'capital' ? 3000 : S.src === 'ctrader' ? 1500 : 4000);
     htfTimer = setInterval(pollHtf, 60000);
+    bnStream();
   } catch (e) {
     status('Error', '#ef5350');
     msg(S.src === 'ctrader' && !demo ? (e.status ? e.message : 'Cannot reach cTrader (' + e.message + ').') : S.src === 'capital' && !demo ? (e.status ? e.message : 'Cannot reach Capital.com (' + e.message + ').') : S.src === 'binance' && !demo ? 'Cannot reach Binance (' + e.message + '). Check the internet connection, or switch Price source in Settings.' : e.status ? e.message : 'Cannot connect to OANDA (' + e.message + '). If this keeps happening, the browser may be blocking direct connections; set a Proxy in Settings.');
   } finally { busy = false; }
 }
-function clearTimers() { clearInterval(pollTimer); clearInterval(htfTimer); }
+function clearTimers() { clearInterval(pollTimer); clearInterval(htfTimer); bnStreamStop(); }
 
 async function poll() {
   if (busy || document.hidden) return;
@@ -1000,7 +1037,7 @@ async function poll() {
     const closedNow = lastClosed();
     if (closedNow !== lastClosedT) { await pollHtf(true); compute(false); }
     else updateLive();
-    if (!demo) status('Live · ' + srcName(), '#4cc9b0');
+    if (!demo) status((bnWsLive ? 'Real-time · ' : 'Live · ') + srcName(), '#4cc9b0');
   } catch (e) {
     if (++errCount >= 3) { status('Disconnected, retrying…', '#ef5350'); }
   } finally { busy = false; }
@@ -1052,10 +1089,11 @@ function renderSpeed() {
 }
 
 // ---------- compute + render ----------
+const engSettings = () => ({ mode: S.mode, showRisk: +S.showRisk, acctBal: +S.acctBal, riskPct: +S.riskPct, maxOpen: +S.maxOpen, exitMode: S.exitMode, spreadUsd: +S.spreadUsd, nShow: +S.nShow, tlNum: +S.tlNum, tlExt: +S.tlExt, tlLook: +S.tlLook || 300 });
 function compute(initial) {
   const closed = bars.filter((b) => b.done !== false);
   lastClosedT = closed.length ? closed[closed.length - 1].t : 0;
-  res = SnR.run(closed, S.tf, htf, { mode: S.mode, showRisk: +S.showRisk, acctBal: +S.acctBal, riskPct: +S.riskPct, maxOpen: +S.maxOpen, exitMode: S.exitMode, spreadUsd: +S.spreadUsd, nShow: +S.nShow, tlNum: +S.tlNum, tlExt: +S.tlExt, tlLook: +S.tlLook || 300 });
+  res = SnR.run(closed, S.tf, htf, engSettings());
   cs.setData(seriesData(bars));
   emaS.setData(closed.map((b, i) => (isNaN(res.ema[i]) ? null : { time: b.t + OFF, value: res.ema[i] })).filter(Boolean));
   const lastSig = res.signals[res.signals.length - 1];
@@ -1074,6 +1112,7 @@ function compute(initial) {
   renderPanel();
   updateLive();
   requestAnimationFrame(draw);
+  if (window.AI) window.AI.onCompute(initial);
 }
 function updateLive() {
   const b = bars[bars.length - 1]; if (!b) return;
@@ -1242,5 +1281,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && co
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 markTf();
 sizeCanvas();
+// read-only bridge for ai.js (AI Entry Lab)
+window.APP = {
+  get S() { return S; }, get res() { return res; }, get bars() { return allBars; }, get htf() { return htf; }, get demo() { return demo; },
+  get replay() { return !!replay; }, get: (tf, n) => get(tf, n), htfNeeded, engSettings, fmt, esc, OFF, beep,
+  get srcName() { return srcName(); }, get m1() { return m1; },
+};
 if (location.hash === '#binance') { S.src = 'binance'; save(); history.replaceState(null, '', location.pathname); loadAll(); } else if (location.hash === '#demo') { demo = true; loadAll(); } else if (connected()) loadAll(); else openSettings();
 }

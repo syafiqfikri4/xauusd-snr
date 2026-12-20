@@ -151,6 +151,27 @@ dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(
 .dlg input,.dlg select{border-color:rgba(232,181,71,.2)!important}
 .toggle input,.chk input{accent-color:#D9A23A!important}
 #infoCard .row{padding:6px 10px;margin-bottom:4px}
+/* v27: compact one-row toolbar */
+#tools{flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:8px 10px;position:relative;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#tools::-webkit-scrollbar{display:none}
+.tool{height:40px;min-width:40px;flex:none;padding:0 10px;font-size:13px;white-space:nowrap}
+.tool[data-tool]{width:40px;padding:0;justify-content:center}
+.tool[data-tool] .lbl{display:none}
+#tools .sw{width:26px;height:26px;flex:none}
+#tools .sep{flex:none;height:26px}
+#replayBtn .lbl,#gridBtn .lbl,#undoBtn .lbl{display:none}
+#replayBtn,#gridBtn,#undoBtn{width:40px;padding:0;justify-content:center}
+#tools{gap:4px}
+#toolHint{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;flex-basis:auto;background:rgba(20,17,10,.95);border:1px solid rgba(232,181,71,.35);border-radius:8px;padding:6px 10px;z-index:20;white-space:nowrap;pointer-events:none}
+/* v27: one-row header on wide screens */
+@media (min-width:821px) and (orientation:landscape){
+  header{flex-wrap:nowrap;gap:8px;padding:8px 12px}
+  header .tfs button{min-width:40px;height:34px;padding:0 7px}
+  header .pill{height:34px;padding:0 10px}
+  header .iconbtn{width:36px;height:36px}
+  header .right{gap:8px;flex:none}
+  #status{white-space:nowrap}
+}
 </style>
 </head>
 <body>
@@ -176,7 +197,7 @@ dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(
 <main>
   <div id="chartWrap">
    <div id="chartArea">
-    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <button id="indOpen" aria-label="Indicator settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">app v26</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
+    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <button id="indOpen" aria-label="Indicator settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">app v27</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
     <canvas id="gridCv"></canvas>
     <div id="chart"></div>
     <button id="fsBtn" aria-label="Full screen chart"></button>
@@ -209,7 +230,7 @@ dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(
     <button class="tool" id="replayBtn" aria-label="Replay"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg><span class="lbl">Replay</span></button>
     <button class="tool" id="gridBtn" aria-label="Grid size"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16"/></svg><span class="lbl" id="gridLbl">Grid: Fine</span></button>
     <button class="tool" id="undoBtn" aria-label="Undo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span class="lbl">Undo</span></button>
-    <button class="tool" id="clearBtn" aria-label="Clear all drawings"><span>Clear all</span></button>
+    <button class="tool" id="clearBtn" aria-label="Clear all drawings"><span>Clear</span></button>
     <span id="toolHint" role="status"></span>
    </div>
   </div>
@@ -303,9 +324,9 @@ dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(
   </form>
 </dialog>
 
-<script src="lightweight-charts.standalone.production.js?v=26"></script>
-<script src="engine.js?v=26"></script>
-<script src="app.js?v=26"></script>
-<script src="ai.js?v=26"></script>
+<script src="lightweight-charts.standalone.production.js?v=27"></script>
+<script src="engine.js?v=27"></script>
+<script src="app.js?v=27"></script>
+<script src="ai.js?v=27"></script>
 </body>
 </html>

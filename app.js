@@ -358,7 +358,7 @@ function applyTheme() {
   draw();
 }
 applyTheme();
-function setGridLbl() { $('gridLbl').textContent = 'Grid: ' + (GRID[S.grid] || GRID.fine).name; }
+function setGridLbl() { const t = 'Grid: ' + (GRID[S.grid] || GRID.fine).name; $('gridLbl').textContent = t; $('gridBtn').title = t; $('gridBtn').setAttribute('aria-label', t); }
 setGridLbl();
 $('gridBtn').addEventListener('click', () => { const o = ['fine', 'normal', 'off']; S.grid = o[(o.indexOf(S.grid) + 1) % 3]; save(); setGridLbl(); draw(); });
 
@@ -506,8 +506,8 @@ $('tools').addEventListener('click', (e) => {
   else if (b.dataset.col) { color = b.dataset.col; if (shapes[selI]) { shapes[selI].col = color; saveShapes(); draw(); } for (const s of $('tools').querySelectorAll('.sw')) s.classList.toggle('on', s === b); }
   else if (b.id === 'undoBtn') { shapes.pop(); selI = -1; saveShapes(); draw(); }
   else if (b.id === 'clearBtn') {
-    if (b.dataset.armed) { shapes = []; selI = -1; saveShapes(); draw(); delete b.dataset.armed; b.firstElementChild.textContent = 'Clear all'; }
-    else { b.dataset.armed = '1'; b.firstElementChild.textContent = 'Tap again to confirm'; setTimeout(() => { delete b.dataset.armed; b.firstElementChild.textContent = 'Clear all'; }, 3000); }
+    if (b.dataset.armed) { shapes = []; selI = -1; saveShapes(); draw(); delete b.dataset.armed; b.firstElementChild.textContent = 'Clear'; }
+    else { b.dataset.armed = '1'; b.firstElementChild.textContent = 'Tap again'; setTimeout(() => { delete b.dataset.armed; b.firstElementChild.textContent = 'Clear'; }, 3000); }
   }
 });
 
@@ -751,7 +751,7 @@ $('rpExit').addEventListener('click', () => { if (cv.dataset.sel) endSelect(fals
 
 // ---------- data ----------
 function msg(t) { const m = $('msg'); m.textContent = t || ''; m.style.display = t ? 'block' : 'none'; }
-function status(txt, col) { $('statusTxt').textContent = txt; $('dot').style.background = col; }
+function status(txt, col) { $('statusTxt').textContent = txt.split(' · ')[0]; $('status').title = txt; $('status').setAttribute('aria-label', txt); $('dot').style.background = col; }
 
 async function oanda(tf, count) {
   const base = S.proxy ? S.proxy.replace(/\/$/, '') : HOSTS[S.env];

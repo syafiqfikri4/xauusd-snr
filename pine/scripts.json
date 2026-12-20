@@ -7,7 +7,7 @@
       "file": "SnR_Gold_v11_AI.pine",
       "date": "2026-12-20",
       "tag": "Latest",
-      "note": "v10.1 + what the AI learned: wait 1 confirm candle (AI ✓ ENTRY / AI ✗ skip), 6 AI setups as purple ◆ (SELL; BUY mirror off), D1/H4/H1 top-down row, AI results tracked on the chart."
+      "note": "v10.1 + what the AI learned: wait 1 confirm candle (AI ✓ ENTRY / AI ✗ skip), 6 AI setups as purple ◆ (SELL; BUY mirror off), D1/H4/H1 top-down row, AI results tracked on the chart. News: paste news times (button below) to pause signals around news; pauses after spike candles too."
     },
     {
       "id": "v101",

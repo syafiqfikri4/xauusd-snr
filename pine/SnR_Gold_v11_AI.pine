@@ -4,6 +4,8 @@
 //   2. 6 AI setups the AI found by itself (purple ◆). All were found as SELL; BUY mirror is optional and untested.
 //   3. Top-down: D1 / H4 / H1 trend and H1 structure break (closed higher-TF bars only, no repaint).
 //   4. AI results tracked on this chart (TP 1R, spread included) so you can check the AI on TradingView data.
+//   5. News: block signals around the news times you paste (copy them from the app's Pine page)
+//      and pause after a spike candle (3x normal), which is usually news.
 //   AI skip rules: none. They would cut setups below 6 a day, which you did not want.
 // ---- base: SnR Gold v10 - ONE clear strategy:
 //   Buy at support / sell at resistance when a rejection candle appears inside the zone,
@@ -74,6 +76,14 @@ aiOn5     = input.bool(true, "AI 5: long wick + flipped zone (retest) + Asia", g
 aiOn6     = input.bool(true, "AI 6: EMA50 pullback + price came in fast + London", group=gA)
 aiBuy     = input.bool(false, "Also BUY mirror of AI setups (not tested)", group=gA, tooltip="All 6 AI setups were found as SELL while gold fell about 500 USD. The BUY mirror was not tested by the AI.")
 aiShowRes = input.bool(true, "Show AI results in the info table", group=gA)
+
+gN = "News"
+newsTxt   = input.text_area("", "High-impact USD news (New York time), one per line: 2026-12-23 08:30", group=gN, tooltip="Open the app > Settings > Pine scripts > Copy news times, then paste here. Signals are blocked around these times.")
+newsBef   = input.int(30, "Block minutes before news", minval=0, maxval=240, group=gN)
+newsAft   = input.int(15, "Block minutes after news", minval=0, maxval=240, group=gN)
+spikeX    = input.float(3.0, "Spike candle = range above X times normal (0 = off)", minval=0, step=0.5, group=gN)
+spikeBars = input.int(6, "Pause signals after a spike (bars)", minval=0, maxval=50, group=gN)
+showNews  = input.bool(true, "Shade news / spike pause on the chart", group=gN)
 
 string TZ = "Asia/Kuala_Lumpur"
 bool  hiWin  = exitMode == "High win rate"
@@ -230,6 +240,41 @@ bool  upNow = close > ema50
 
 bool inSess = not sessOn or not na(time(timeframe.period, sessStr, TZ))
 int  nyMin  = hour(time, "America/New_York") * 60 + minute(time, "America/New_York")
+// ---- news times pasted by the user (New York time)
+var int[] newsT = array.new_int()
+if barstate.isfirst
+    for ln in str.split(newsTxt, "\n")
+        string[] parts = array.new_string()
+        for w in str.split(ln, " ")
+            if str.length(w) > 0
+                array.push(parts, w)
+        if array.size(parts) >= 2
+            string[] d = str.split(array.get(parts, 0), "-")
+            string[] hm = str.split(array.get(parts, 1), ":")
+            if array.size(d) == 3 and array.size(hm) >= 2
+                float yy = str.tonumber(array.get(d, 0))
+                float mo = str.tonumber(array.get(d, 1))
+                float dd = str.tonumber(array.get(d, 2))
+                float hh = str.tonumber(array.get(hm, 0))
+                float mi = str.tonumber(array.get(hm, 1))
+                if not na(yy) and not na(mo) and not na(dd) and not na(hh) and not na(mi)
+                    array.push(newsT, timestamp("America/New_York", int(yy), int(mo), int(dd), int(hh), int(mi), 0))
+newsNear(int tc) =>
+    bool hit = false
+    if array.size(newsT) > 0
+        for nt in newsT
+            if tc >= nt - newsBef * 60000 and tc <= nt + newsAft * 60000
+                hit := true
+    hit
+bool newsBlk = newsNear(time_close)
+// ---- spike candle: much bigger than normal, usually news. Pause signals for a few bars.
+float atrPrev = nz(atrC[1], atrC)
+var int spikeBar = -1000
+if spikeX > 0 and atrPrev > 0 and rng >= spikeX * atrPrev
+    spikeBar := bar_index
+bool spikeBlk = spikeX > 0 and bar_index - spikeBar <= spikeBars
+bgcolor(showNews and newsBlk ? color.new(color.red, 88) : showNews and spikeBlk ? color.new(color.orange, 90) : na, title="News / spike pause")
+
 bool nfpBlk = autoNfp and dayofweek(time, "America/New_York") == dayofweek.friday and dayofmonth(time, "America/New_York") <= 7 and math.abs(nyMin - 510) <= 30
 
 // ============================ AI TOP-DOWN (closed higher-TF bars only) ==
@@ -634,7 +679,7 @@ if aiConfirm and barstate.isconfirmed and bar_index == aiSigBar + 1 and aiSigSid
 
 // ============================ SIGNAL ====================================
 var int lastSig = -1000
-bool canSig = barstate.isconfirmed and atrC > 0 and not nfpBlk and array.size(qSide) < maxOpen and bar_index - lastSig >= cooldown
+bool canSig = barstate.isconfirmed and atrC > 0 and not nfpBlk and not newsBlk and not spikeBlk and array.size(qSide) < maxOpen and bar_index - lastSig >= cooldown
 int  zb0 = canSig and loWk >= wickMin * rng and clv >= clvMin ? findZone(true) : -1
 int  zs0 = canSig and hiWk >= wickMin * rng and clv <= 1 - clvMin ? findZone(false) : -1
 // signal risk = zone risk + against EMA50 + out of session
@@ -796,7 +841,7 @@ bool[] condS = array.from(brkS and sLon and bigC, emaTS and d1T == -1 and h1Dn, 
 bool[] condB = array.from(brkB and sLon and bigC, emaTB and d1T == 1 and h1Up, wickB and frB and emaWB, engB and fastB and sNy, wickB and flB and sAsia, emaTB and fastB and sLon)
 
 var label[] aiLvl = array.new_label()
-if aiSetOn and barstate.isconfirmed and atrC > 0
+if aiSetOn and barstate.isconfirmed and atrC > 0 and not nfpBlk and not newsBlk and not spikeBlk
     for s = 0 to 1
         int sd = s == 0 ? -1 : 1
         if sd == -1 or aiBuy
@@ -909,6 +954,8 @@ if barstate.islast
         table.cell(info, 0, 3, stTxt + (inSess ? "" : " | out of session (higher risk)"), text_color=color.white, text_size=size.small)
         int algn = (d1T == h4T and h4T == h1T and d1T != 0) ? d1T : 0
         string tfTxt = "AI top-down: D1 " + trTxt(d1T) + " | H4 " + trTxt(h4T) + " | H1 " + trTxt(h1T) + (h1Dn ? " | H1 broke down" : h1Up ? " | H1 broke up" : "") + (algn != 0 ? " | all aligned" : "")
+        if newsBlk or spikeBlk
+            tfTxt += newsBlk ? " | NEWS: signals paused" : " | SPIKE: signals paused"
         table.cell(info, 0, 4, tfTxt, text_color=algn == 1 ? color.lime : algn == -1 ? color.red : color.silver, text_size=size.small)
         if aiShowRes
             float sn = 0.0

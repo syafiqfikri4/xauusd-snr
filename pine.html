@@ -38,6 +38,12 @@ pre.show{display:block}
 <main>
   <p class="help">Always the newest version. Tap <b>Copy script</b>, then paste in TradingView Pine Editor. <span id="upd"></span></p>
   <div id="list"><div class="card">Loading…</div></div>
+  <div class="card" id="newsCard">
+    <div class="top"><h2>News times for Pine</h2><span class="tag">this week</span></div>
+    <p class="note" style="margin-top:6px">High-impact USD news in New York time. Copy, then paste into the indicator settings: <b>News &gt; High-impact USD news</b>. Signals are paused around these times. Update it once a week.</p>
+    <div class="meta" id="newsList">Loading…</div>
+    <div class="row"><button class="pri" id="newsCopy">Copy news times</button></div>
+  </div>
   <div class="card">
     <b>How to put it on TradingView</b>
     <ol class="steps">
@@ -70,6 +76,25 @@ pre.show{display:block}
       done ? ok() : bad(new Error('copy failed'));
     });
   }
+  // high-impact USD news, written in New York time for the Pine "News" input
+  (function () {
+    var box = document.getElementById('newsList'), btn = document.getElementById('newsCopy'), txt = '';
+    var fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    function ny(s) { var p = {}; fmt.formatToParts(new Date(s * 1000)).forEach(function (x) { p[x.type] = x.value; }); return p.year + '-' + p.month + '-' + p.day + ' ' + p.hour + ':' + p.minute; }
+    Promise.all(['news/history.json', 'news/thisweek.json'].map(function (f) { return get(f).then(function (r) { return r.json(); }).catch(function () { return { events: [] }; }); })).then(function (all) {
+      var seen = {}, list = [], now = Date.now() / 1000 - 86400;
+      all.forEach(function (d) { (d.events || []).forEach(function (e) { var k = e.title + e.t; if (e.country === 'USD' && e.impact === 'High' && e.t >= now && !seen[k]) { seen[k] = 1; list.push(e); } }); });
+      list.sort(function (a, b) { return a.t - b.t; });
+      var times = [];
+      list.forEach(function (e) { var s = ny(e.t); if (times.indexOf(s) < 0) times.push(s); });
+      txt = times.join('\n');
+      box.innerHTML = list.length ? list.map(function (e) { return esc(ny(e.t)) + ' NY · ' + esc(e.title); }).join('<br>') : 'No high-impact USD news found for this week yet.';
+    });
+    btn.onclick = function () {
+      if (!txt) return;
+      copyText(txt).then(function () { btn.textContent = 'Copied ✓'; btn.classList.add('done'); setTimeout(function () { btn.textContent = 'Copy news times'; btn.classList.remove('done'); }, 2500); });
+    };
+  })();
   get('pine/scripts.json').then(function (r) { return r.json(); }).then(function (cfg) {
     document.getElementById('upd').textContent = 'Last update: ' + cfg.updated + '.';
     list.innerHTML = '';

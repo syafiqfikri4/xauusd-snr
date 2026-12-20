@@ -1,0 +1,21 @@
+{
+  "updated": "2026-12-20",
+  "scripts": [
+    {
+      "id": "v11ai",
+      "name": "SnR Gold v11 AI",
+      "file": "SnR_Gold_v11_AI.pine",
+      "date": "2026-12-20",
+      "tag": "Latest",
+      "note": "v10.1 + what the AI learned: wait 1 confirm candle (AI ✓ ENTRY / AI ✗ skip), 6 AI setups as purple ◆ (SELL; BUY mirror off), D1/H4/H1 top-down row, AI results tracked on the chart."
+    },
+    {
+      "id": "v101",
+      "name": "SnR Gold v10.1",
+      "file": "SnR_Gold_v10_1.pine",
+      "date": "2026-12-19",
+      "tag": "Previous",
+      "note": "The version you approved: H1 + M15 zones, rejection candle, LOW/MED/HIGH risk, up to 5 trades open."
+    }
+  ]
+}

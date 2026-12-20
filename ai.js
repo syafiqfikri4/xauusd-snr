@@ -34,6 +34,7 @@
   const warned = new Set();
   const esc = A.esc, fmt = A.fmt;
   const pct = (x) => Math.round(x * 100) + '%';
+  const themeVar = (v, d) => (getComputedStyle(document.documentElement).getPropertyValue(v) || '').trim() || d;
   const sR = (r) => (r >= 0 ? '+' : '') + r.toFixed(2) + 'R';
   const mytDate = (ms) => { const d = new Date(ms + 8 * 3600e3); return d.getUTCDate() + '/' + (d.getUTCMonth() + 1) + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 
@@ -409,8 +410,8 @@
       <line x1="${x0}" y1="8" x2="${x0}" y2="158" stroke="#666" stroke-dasharray="3 3"/><text x="${x0 + 3}" y="16" fill="#9e9e9e" font-size="9">signal</text>
       <line x1="${x0}" y1="${Y(0)}" x2="${W}" y2="${Y(0)}" stroke="#555" stroke-dasharray="2 3"/><text x="${W - 2}" y="${Y(0) - 3}" fill="#9e9e9e" font-size="9" text-anchor="end">entry</text>
       <polyline points="${pts(g)}" fill="none" stroke="#4cc9b0" stroke-width="2.5"/><polyline points="${pts(b)}" fill="none" stroke="#ff8a87" stroke-width="2.5"/>
-      <circle cx="${X(1)}" cy="${Y(g[1])}" r="4" fill="none" stroke="#E8B547" stroke-width="1.5"/><circle cx="${X(1)}" cy="${Y(b[1])}" r="4" fill="none" stroke="#E8B547" stroke-width="1.5"/>
-      <text x="${X(1) + 7}" y="${Y(g[1]) + 14}" fill="#E8B547" font-size="9.5">${t('candle 1 penting', 'candle 1 matters')}</text>
+      <circle cx="${X(1)}" cy="${Y(g[1])}" r="4" fill="none" style="stroke:var(--gold)" stroke-width="1.5"/><circle cx="${X(1)}" cy="${Y(b[1])}" r="4" fill="none" style="stroke:var(--gold)" stroke-width="1.5"/>
+      <text x="${X(1) + 7}" y="${Y(g[1]) + 14}" style="fill:var(--gold)" font-size="9.5">${t('candle 1 penting', 'candle 1 matters')}</text>
       <text x="${W - 2}" y="${Math.max(12, Y(g[20]) - 6)}" fill="#4cc9b0" font-size="9.5" text-anchor="end">${t('menjadi', 'good')} (${study.nG})</text>
       <text x="${W - 2}" y="${Math.min(150, Y(b[20]) + 14)}" fill="#ff8a87" font-size="9.5" text-anchor="end">${t('gagal', 'failed')} (${study.nB})</text>
       <text x="${x0}" y="168" fill="#777" font-size="9">0</text><text x="${X(10) - 10}" y="168" fill="#777" font-size="9">10 ${t('candle', 'candles')}</text><text x="${X(20) - 8}" y="168" fill="#777" font-size="9">20</text></svg>`;
@@ -423,7 +424,7 @@
     }
     const up = near.filter((x) => x.good).length;
     return `<svg viewBox="0 0 340 165" width="100%" role="img" aria-label="${t('Pergerakan setup lama yang serupa', 'How similar past setups moved')}">
-      <line x1="40" y1="75" x2="340" y2="75" stroke="#555" stroke-dasharray="2 3"/>${lines}<circle cx="40" cy="75" r="4" fill="#E8B547"/>
+      <line x1="40" y1="75" x2="340" y2="75" stroke="#555" stroke-dasharray="2 3"/>${lines}<circle cx="40" cy="75" r="4" style="fill:var(--gold)"/>
       <text x="336" y="14" fill="#4cc9b0" font-size="10" text-anchor="end">${up} ${t('menjadi', 'went your way')}</text>
       <text x="336" y="146" fill="#ff8a87" font-size="10" text-anchor="end">${near.length - up} ${t('gagal', 'failed')}</text>
       <text x="40" y="162" fill="#9e9e9e" font-size="9.5">${near.length} ${t('setup lama paling serupa · 12 candle seterusnya', 'most similar past setups · next 12 candles')}</text></svg>`;
@@ -434,27 +435,27 @@
   css.textContent = `
   #aiDlg,#askDlg{width:min(560px,96vw);max-height:92vh}
   #aiDlg .aiWrap,#askDlg .aiWrap{padding:14px 14px 18px}
-  #askDlg h2{margin:0;font-size:19px;color:var(--gold,#E8B547)}
-  #aiDlg h2{margin:0;font-size:19px;color:var(--gold,#E8B547)}
+  #askDlg h2{margin:0;font-size:19px;color:var(--gold)}
+  #aiDlg h2{margin:0;font-size:19px;color:var(--gold)}
   .aiTop{display:flex;align-items:center;gap:8px;justify-content:space-between}
-  .aiTabs{display:flex;gap:6px;margin:10px 0;overflow-x:auto}
-  .aiTabs button,.aiBtn{height:34px;padding:0 12px;border-radius:8px;border:1px solid rgba(232,181,71,.35);background:transparent;color:#d9c48f;font-weight:600;font-size:13px;white-space:nowrap}
+  .aiTabs{display:flex;gap:6px;margin:10px 0;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}.aiTabs::-webkit-scrollbar{display:none}.aiTabs button{flex:none}
+  .aiTabs button,.aiBtn{height:34px;padding:0 12px;border-radius:8px;border:1px solid rgba(var(--goldRGB),.35);background:transparent;color:var(--goldSoft);font-weight:600;font-size:13px;white-space:nowrap}
   .aiCardBtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:6px;margin-top:8px}
   .aiCardBtns .aiBtn{min-width:0;padding:0 6px;overflow:hidden;text-overflow:ellipsis}
-  .aiTabs button.on,.aiBtn.pri{background:linear-gradient(#f3d27a,#c99a33);color:#1a1405;border-color:transparent}
-  .aiCard{background:linear-gradient(160deg,#1d1a14,#121110);border:1px solid rgba(232,181,71,.3);border-radius:12px;padding:10px 12px;margin-bottom:10px}
-  .aiCard h3{margin:0 0 6px;font-size:12px;color:#E8B547;text-transform:uppercase;letter-spacing:.5px}
-  .aiK{display:flex;gap:6px}.aiK div{flex:1;background:#0d0c0a;border-radius:9px;padding:7px 4px;text-align:center}.aiK b{display:block;font-size:16px}.aiK span{font-size:11px;color:var(--mute)}
-  .aiT{width:100%;font-size:12.5px;border-collapse:collapse}.aiT td,.aiT th{padding:4px 2px}.aiT tr.on td{color:#f3d27a;font-weight:700}
-  .aiP{font-size:13px;line-height:1.45;color:#d6d0c2;margin:4px 0}
+  .aiTabs button.on,.aiBtn.pri{background:var(--btnPri);color:var(--btnPriInk);border-color:transparent}
+  .aiCard{background:var(--cardBg);border:1px solid rgba(var(--goldRGB),.3);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+  .aiCard h3{margin:0 0 6px;font-size:12px;color:var(--gold);text-transform:uppercase;letter-spacing:.5px}
+  .aiK{display:flex;gap:6px}.aiK div{flex:1;background:var(--well);border-radius:9px;padding:7px 4px;text-align:center}.aiK b{display:block;font-size:16px}.aiK span{font-size:11px;color:var(--mute)}
+  .aiT{width:100%;font-size:12.5px;border-collapse:collapse}.aiT td,.aiT th{padding:4px 2px}.aiT tr.on td{color:var(--goldHi);font-weight:700}
+  .aiP{font-size:13px;line-height:1.45;color:var(--ink2);margin:4px 0}
   .aiNote{font-size:12px;color:var(--mute);line-height:1.4;margin:6px 0 0}
-  .aiTag{display:inline-block;font-size:12px;border-radius:6px;padding:3px 7px;margin:2px 4px 2px 0;background:#0d0c0a}
+  .aiTag{display:inline-block;font-size:12px;border-radius:6px;padding:3px 7px;margin:2px 4px 2px 0;background:var(--well)}
   .aiWarn{background:#3a1d1a;border:1px solid #7a3a33;border-radius:10px;padding:8px 10px;font-size:13px;margin-bottom:8px}
   #aiCanvas{width:100%;display:block;border-radius:10px}
   .aiPlay{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
-  .aiCap{min-height:66px;font-size:15px;font-weight:600;line-height:1.4;color:#ece6d8;margin-top:8px}
-  .aiStep{font-size:11px;color:#E8B547;font-weight:700;letter-spacing:.5px;margin-top:8px}
-  .aiLink{background:none;border:0;padding:2px 0;margin-right:8px;color:#E8B547;font-size:12px;font-weight:600;text-decoration:underline}`;
+  .aiCap{min-height:66px;font-size:15px;font-weight:600;line-height:1.4;color:var(--ink);margin-top:8px}
+  .aiStep{font-size:11px;color:var(--gold);font-weight:700;letter-spacing:.5px;margin-top:8px}
+  .aiLink{background:none;border:0;padding:2px 0;margin-right:8px;color:var(--gold);font-size:12px;font-weight:600;text-decoration:underline}`;
   document.head.appendChild(css);
 
   const dlg = document.createElement('dialog');
@@ -491,7 +492,7 @@
   function renderCard() {
     if (!card) return;
     const L = study && liveSetup();
-    let h = `<div class="sigHead"><h3 style="margin:0">AI Entry Lab</h3><span class="tag" style="background:#3a2f17;color:#f0d79a">${learning ? t('Sedang belajar…', 'Learning…') : study ? study.n + ' setups' : t('Belum belajar', 'Not studied')}</span></div>`;
+    let h = `<div class="sigHead"><h3 style="margin:0">AI Entry Lab</h3><span class="tag" style="background:var(--goldBg);color:var(--goldHi)">${learning ? t('Sedang belajar…', 'Learning…') : study ? study.n + ' setups' : t('Belum belajar', 'Not studied')}</span></div>`;
     if (L) {
       const sd = L.s.side === 1 ? 'BUY' : 'SELL';
       h += `<p class="aiP" style="margin-top:6px"><b>${sd}</b> · ${L.up}/${L.near.length} ${t('setup serupa menjadi', 'similar setups worked')} · ${t('Keyakinan', 'Confidence')} ${L.conf}</p>
@@ -502,13 +503,13 @@
     } else h += `<p class="aiNote">${t('Tekan untuk AI kaji setup anda.', 'Tap to let the AI study your setups.')}</p>`;
     if (study && !L) h += `<p class="aiNote" style="margin:2px 0 0">${t('Candle 1 ikut arah', 'Candle 1 with you')}: <b style="color:#4cc9b0">${pct(study.c1w.g)}</b> · ${t('lawan arah', 'against')}: <b style="color:#ff8a87">${pct(study.c1a.g)}</b> ${t('menjadi', 'worked')}</p>`;
     if (feed.length) {
-      const col = { buy: '#4cc9b0', sell: '#ff8a87', warn: '#ff8a87', ok: '#4cc9b0', learn: '#E8B547', win: '#4cc9b0', loss: '#ff8a87' };
-      h += `<div style="margin-top:8px;border-top:1px solid rgba(232,181,71,.18);padding-top:6px"><div class="aiNote" style="margin:0 0 4px;color:#E8B547;font-weight:700">${t('UPDATE AI', 'AI UPDATES')}</div>` +
-        feed.slice(0, 5).map((e, k) => `<div style="display:flex;gap:6px;font-size:12.5px;line-height:1.35;margin:4px 0"><span style="color:var(--mute);flex:none">${mytDate(e.at).split(' ')[1]}</span><span><span style="color:${col[e.kind] || '#d6d0c2'}">${esc(lang === 'ms' ? e.ms : e.en)}</span>${e.lesson ? `<br><button type="button" class="aiLink" data-fl="${k}">${t('Lihat gambar', 'See picture')}</button>` : ''}${e.ask ? ` <button type="button" class="aiLink" data-fa="${k}">${t('Tanya AI kenapa', 'Ask AI why')}</button>` : ''}</span></div>`).join('') + '</div>';
+      const col = { buy: '#4cc9b0', sell: '#ff8a87', warn: '#ff8a87', ok: '#4cc9b0', learn: 'var(--gold)', win: '#4cc9b0', loss: '#ff8a87' };
+      h += `<div style="margin-top:8px;border-top:1px solid rgba(var(--goldRGB),.18);padding-top:6px"><div class="aiNote" style="margin:0 0 4px;color:var(--gold);font-weight:700">${t('UPDATE AI', 'AI UPDATES')}</div>` +
+        feed.slice(0, 5).map((e, k) => `<div style="display:flex;gap:6px;font-size:12.5px;line-height:1.35;margin:4px 0"><span style="color:var(--mute);flex:none">${mytDate(e.at).split(' ')[1]}</span><span><span style="color:${col[e.kind] || 'var(--ink2)'}">${esc(lang === 'ms' ? e.ms : e.en)}</span>${e.lesson ? `<br><button type="button" class="aiLink" data-fl="${k}">${t('Lihat gambar', 'See picture')}</button>` : ''}${e.ask ? ` <button type="button" class="aiLink" data-fa="${k}">${t('Tanya AI kenapa', 'Ask AI why')}</button>` : ''}</span></div>`).join('') + '</div>';
     }
     const ml = mapLine();
-    if (ml) h += `<button type="button" class="aiLink" id="aiMapLine" style="display:block;text-align:left;text-decoration:none;color:#d6d0c2;margin:8px 0 0;font-size:12.5px">${ml} <span style="color:#E8B547">›</span></button>`;
-    if (study && window.AIC) h += `<button type="button" class="aiLink" id="aiCtlLine" style="display:block;text-align:left;text-decoration:none;color:#d6d0c2;margin:8px 0 0;font-size:12.5px;line-height:1.4">${window.AIC.cardLine()} <span style="color:#E8B547">›</span></button>`;
+    if (ml) h += `<button type="button" class="aiLink" id="aiMapLine" style="display:block;text-align:left;text-decoration:none;color:var(--ink2);margin:8px 0 0;font-size:12.5px">${ml} <span style="color:var(--gold)">›</span></button>`;
+    if (study && window.AIC) h += `<button type="button" class="aiLink" id="aiCtlLine" style="display:block;text-align:left;text-decoration:none;color:var(--ink2);margin:8px 0 0;font-size:12.5px;line-height:1.4">${window.AIC.cardLine()} <span style="color:var(--gold)">›</span></button>`;
     h += `<div class="aiCardBtns"><button class="aiBtn pri" type="button" id="aiOpen">AI Lab</button><button class="aiBtn" type="button" id="aiOpenLesson">${t('Lesson', 'Lessons')}</button><button class="aiBtn" type="button" id="aiAskCard">${t('Tanya AI', 'Ask AI')}</button></div>`;
     card.innerHTML = h;
     $('aiOpen').onclick = () => openLab('learn');
@@ -584,7 +585,7 @@
     const col = x.trend < 0 ? '#ef5350' : x.trend > 0 ? '#26a69a' : '#aaa';
     return `<svg width="${W}" height="${H}" aria-hidden="true"><polyline points="${pt(e)}" fill="none" stroke="#2962ff" stroke-width="1.2"/><polyline points="${pt(c)}" fill="none" stroke="${col}" stroke-width="1.6"/></svg>`;
   }
-  const pill = (v) => v > 0 ? `<span class="aiTag" style="background:#123a35;color:#7fe0d4">${t('Naik', 'Up')}</span>` : v < 0 ? `<span class="aiTag" style="background:#3a1d1a;color:#ff8a87">${t('Turun', 'Down')}</span>` : `<span class="aiTag" style="color:#bbb">${t('Mendatar', 'Flat')}</span>`;
+  const pill = (v) => v > 0 ? `<span class="aiTag" style="background:var(--upBg);color:#7fe0d4">${t('Naik', 'Up')}</span>` : v < 0 ? `<span class="aiTag" style="background:#3a1d1a;color:#ff8a87">${t('Turun', 'Down')}</span>` : `<span class="aiTag" style="color:#bbb">${t('Mendatar', 'Flat')}</span>`;
   function mapTab() {
     const m = tfMap();
     if (!m || !Object.keys(m).length) { if (!ctxBusy) refreshCtx(false).then(() => { if (dlg.open && tab === 'map') render(); renderCard(); }); return `<div class="aiCard"><p class="aiP">${t('AI sedang ambil candle D1, H4, H1, M15 dan M5…', 'The AI is loading D1, H4, H1, M15 and M5 candles…')}</p></div>`; }
@@ -592,7 +593,7 @@
     const tfs = ['D', 'H4', 'H1', 'M15', 'M5'].filter((k) => m[k]);
     tfs.forEach((k, j) => {
       const x = m[k];
-      h += `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;${j ? 'border-top:1px solid #222' : ''}"><b style="width:40px;color:#f3d27a">${TFN[k]}</b><span style="flex:1;font-size:13px">${t(ROLE[k][0], ROLE[k][1])}<br><span class="aiNote">EMA50 ${fmt(x.ema)}${x.brk ? ' · ' + (x.brk > 0 ? t('baru pecah high', 'just broke a high') : t('baru pecah low', 'just broke a low')) : ''}</span></span>${spark(x)}${pill(x.trend)}</div>`;
+      h += `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;${j ? 'border-top:1px solid var(--line2)' : ''}"><b style="width:40px;color:var(--goldHi)">${TFN[k]}</b><span style="flex:1;font-size:13px">${t(ROLE[k][0], ROLE[k][1])}<br><span class="aiNote">EMA50 ${fmt(x.ema)}${x.brk ? ' · ' + (x.brk > 0 ? t('baru pecah high', 'just broke a high') : t('baru pecah low', 'just broke a low')) : ''}</span></span>${spark(x)}${pill(x.trend)}</div>`;
     });
     const up = tfs.filter((k) => m[k].trend > 0).length, dn = tfs.filter((k) => m[k].trend < 0).length, n = tfs.length;
     h += `</div><div class="aiCard"><h3>${t('Keselarasan', 'Alignment')}</h3><div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:#222"><div style="width:${up / n * 100}%;background:#26a69a"></div><div style="width:${(n - up - dn) / n * 100}%;background:#444"></div><div style="width:${dn / n * 100}%;background:#ef5350"></div></div>
@@ -716,7 +717,7 @@
     const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 340, H = Math.round(W * 0.78);
     if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.height = H + 'px'; }
     const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
-    x.fillStyle = '#131722'; x.fillRect(0, 0, W, H);
+    x.fillStyle = themeVar('--chartBg', '#131722'); x.fillRect(0, 0, W, H);
     const B = l.bars, n = Math.min(p.n, B.length);
     let lo = Infinity, hi = -Infinity; for (const b of B) { lo = Math.min(lo, b.l); hi = Math.max(hi, b.h); }
     lo = Math.min(lo, l.sl, l.tp); hi = Math.max(hi, l.tp, l.sl); const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
@@ -743,9 +744,9 @@
       const i = m === 'sig' ? l.si : l.si + 1; if (i >= n) continue;
       const b = B[i], top = m !== 'sig' ? l.side === 1 : l.side !== 1;
       const yy = top ? Y(b.h) - 11 : Y(b.l) + 11;
-      x.strokeStyle = '#E8B547'; x.beginPath(); x.arc(X(i), yy, 9, 0, 7); x.stroke();
+      x.strokeStyle = themeVar('--gold', '#E8B547'); x.beginPath(); x.arc(X(i), yy, 9, 0, 7); x.stroke();
       const txt = m === 'sig' ? 'Signal' : m === 'c1ok' ? t('Candle 1 ikut ✓', 'Candle 1 ✓') : t('Candle 1 lawan ✗', 'Candle 1 ✗');
-      x.fillStyle = '#E8B547'; x.font = '700 11px system-ui';
+      x.fillStyle = themeVar('--gold', '#E8B547'); x.font = '700 11px system-ui';
       x.fillText(txt, Math.min(X(i) + 12, W - right - x.measureText(txt).width - 4), top ? yy - 13 : yy + 22);
     }
     x.lineWidth = 1;
@@ -776,7 +777,7 @@ How to answer:
     <div class="aiPlay" style="margin-top:6px;flex-wrap:nowrap">
       <label class="aiBtn" style="display:grid;place-items:center" aria-label="Camera">📷<input id="askCam" type="file" accept="image/*" capture="environment" hidden></label>
       <label class="aiBtn" style="display:grid;place-items:center" aria-label="Upload picture">📎<input id="askFile" type="file" accept="image/*" multiple hidden></label>
-      <textarea id="askIn" rows="2" style="flex:1;min-width:0;background:#0d0c0a;color:var(--ink);border:1px solid rgba(232,181,71,.3);border-radius:10px;padding:8px;font:14px system-ui;resize:none"></textarea>
+      <textarea id="askIn" rows="2" style="flex:1;min-width:0;background:var(--well);color:var(--ink);border:1px solid rgba(var(--goldRGB),.3);border-radius:10px;padding:8px;font:14px system-ui;resize:none"></textarea>
       <button class="aiBtn pri" id="askSend" type="button"></button>
     </div><p class="aiNote" id="askFoot"></p></div>`;
   document.body.appendChild(askDlg);
@@ -784,7 +785,7 @@ How to answer:
   function askRenderKey() {
     const k = keyGet();
     $('askKey').innerHTML = `<p class="aiP" style="margin:0 0 6px">${t('API key Anthropic anda (disimpan dalam peranti ini sahaja). Dapatkan di platform.claude.com → API keys. Setiap soalan dengan gambar kira-kira RM0.20.', 'Your Anthropic API key (kept on this device only). Get one at platform.claude.com → API keys. Each question with a picture costs about USD 0.05.')}</p>
-      <input id="askKeyIn" type="password" autocomplete="off" placeholder="sk-ant-..." value="${k ? '••••••••' : ''}" style="width:100%;box-sizing:border-box;background:#0d0c0a;color:var(--ink);border:1px solid rgba(232,181,71,.3);border-radius:8px;padding:8px">
+      <input id="askKeyIn" type="password" autocomplete="off" placeholder="sk-ant-..." value="${k ? '••••••••' : ''}" style="width:100%;box-sizing:border-box;background:var(--well);color:var(--ink);border:1px solid rgba(var(--goldRGB),.3);border-radius:8px;padding:8px">
       <div class="aiPlay"><button class="aiBtn pri" type="button" id="askKeySave">${t('Simpan', 'Save')}</button><button class="aiBtn" type="button" id="askKeyDel">${t('Padam key', 'Remove key')}</button></div>`;
     $('askKeySave').onclick = () => { const v = $('askKeyIn').value.trim(); if (v && !v.startsWith('••')) LS.set('snr.claudeKey', v); $('askKey').hidden = true; askRender(); };
     $('askKeyDel').onclick = () => { localStorage.removeItem('snr.claudeKey'); askRenderKey(); askRender(); };
@@ -795,7 +796,7 @@ How to answer:
     $('askIn').placeholder = t('Tanya tentang chart…', 'Ask about the chart…');
     $('askFoot').textContent = keyGet() ? t('Guna Claude Opus 5.5. Untuk belajar sahaja, bukan nasihat kewangan.', 'Uses Claude Opus 5.5. For learning only, not financial advice.') : t('Tekan 🔑 untuk masukkan API key Anthropic dulu.', 'Tap 🔑 to enter your Anthropic API key first.');
     const log = $('askLog');
-    log.innerHTML = chat.length ? chat.map((m) => `<div class="aiCard" style="${m.role === 'user' ? 'background:#3a2f17;margin-left:30px' : 'margin-right:16px'}">${m.role === 'assistant' ? '<b style="color:#E8B547">AI</b><br>' : ''}${(m.imgs || []).map((u) => `<img src="${u}" alt="" style="max-width:140px;border-radius:6px;display:block;margin-bottom:6px">`).join('')}<div class="aiP" style="white-space:pre-wrap;margin:0">${esc(m.text)}</div></div>`).join('')
+    log.innerHTML = chat.length ? chat.map((m) => `<div class="aiCard" style="${m.role === 'user' ? 'background:var(--goldBg);margin-left:30px' : 'margin-right:16px'}">${m.role === 'assistant' ? '<b style="color:var(--gold)">AI</b><br>' : ''}${(m.imgs || []).map((u) => `<img src="${u}" alt="" style="max-width:140px;border-radius:6px;display:block;margin-bottom:6px">`).join('')}<div class="aiP" style="white-space:pre-wrap;margin:0">${esc(m.text)}</div></div>`).join('')
       : `<p class="aiNote">${t('Contoh: "Kenapa setup SELL tadi gagal?", "Zone mana paling kuat sekarang?", atau upload screenshot TradingView awak.', 'Try: "Why did the last SELL fail?", "Which zone is strongest now?", or upload a TradingView screenshot.')}</p>`;
     log.scrollTop = log.scrollHeight;
     $('askPend').innerHTML = pend.map((u, k) => `<span style="position:relative"><img src="${u}" alt="" style="height:54px;border-radius:6px"><button type="button" data-pr="${k}" aria-label="Remove" style="position:absolute;top:-6px;right:-6px;border-radius:50%;border:0;width:20px;height:20px">✕</button></span>`).join('');

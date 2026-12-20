@@ -32,8 +32,11 @@ let pollTimer = null, htfTimer = null, busy = false, errCount = 0;
 
 // ---------- chart ----------
 // TradingView dark theme colours (as on the TradingView iPad app); 'black' keeps the old black background
-const THEMES = { tv: { bg: '#131722', text: '#B2B5BE', border: '#2A2E39', grid: '42,46,57', ga: 1 }, black: { bg: '#000000', text: '#9e9e9e', border: '#262626', grid: '255,255,255', ga: 0.08 } };
+const THEMES = { claude: { bg: '#262624', text: '#C2C0B6', border: '#3D3D3A', grid: '250,249,245', ga: 0.06 }, tv: { bg: '#131722', text: '#B2B5BE', border: '#2A2E39', grid: '42,46,57', ga: 1 }, black: { bg: '#000000', text: '#9e9e9e', border: '#262626', grid: '255,255,255', ga: 0.08 } };
 const TH = () => THEMES[S.bg] || THEMES.tv;
+// v32: Claude look is the new default (once); the old gold look stays in Settings > App theme
+if (!S.theme) { S.theme = 'claude'; S.bg = 'claude'; }
+document.documentElement.className = 'th-' + S.theme;
 const FONT = '-apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif';
 const F = (px, wt) => (wt || 400) + ' ' + px + 'px ' + FONT;
 const LWC = window.LightweightCharts;
@@ -386,6 +389,7 @@ applySideW();
 })();
 function applyTheme() {
   const t = TH();
+  document.documentElement.className = 'th-' + (S.theme || 'claude');
   $('chartArea').style.background = t.bg;
   chart.applyOptions({ layout: { textColor: t.text }, rightPriceScale: { borderColor: t.border }, timeScale: { borderColor: t.border } });
   $('lgSym').textContent = S.src === 'binance' && !demo ? 'PAX Gold / TetherUS' : 'Gold Spot / U.S. Dollar';
@@ -1293,14 +1297,14 @@ $('indDefaults').addEventListener('click', () => {
 $('indOpen').addEventListener('click', openInd);
 $('indBtn').addEventListener('click', openInd);
 function openSettings() {
-  $('sToken').value = token; $('sEnv').value = S.env; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sSrc').value = S.src; $('cId').value = cap.id; $('cKey').value = cap.key; $('cPw').value = cap.pw; $('tCid').value = ct.cid; $('tSec').value = ct.sec; $('tTok').value = ct.tok; showSrc();
+  $('sToken').value = token; $('sEnv').value = S.env; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sTheme').value = S.theme; $('sSrc').value = S.src; $('cId').value = cap.id; $('cKey').value = cap.key; $('cPw').value = cap.pw; $('tCid').value = ct.cid; $('tSec').value = ct.sec; $('tTok').value = ct.tok; showSrc();
   if (!$('setDlg').open) $('setDlg').showModal();
 }
 function readSettings() {
   token = $('sToken').value.trim(); store.set('snr.token', token);
   cap = { id: $('cId').value.trim(), key: $('cKey').value.trim(), pw: $('cPw').value }; store.set('snr.cap', cap); capSess = null;
   ct = { cid: $('tCid').value.trim(), sec: $('tSec').value.trim(), tok: $('tTok').value.trim() }; store.set('snr.ct', ct); CT.close();
-  Object.assign(S, { env: $('sEnv').value, proxy: $('sProxy').value.trim(), bg: $('sBg').value, src: $('sSrc').value });
+  Object.assign(S, { env: $('sEnv').value, proxy: $('sProxy').value.trim(), bg: $('sBg').value, theme: $('sTheme').value, src: $('sSrc').value });
   save(); applyTheme();
 }
 $('openSet').addEventListener('click', openSettings);

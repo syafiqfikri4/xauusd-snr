@@ -14,7 +14,20 @@
   };
   let lang = LS.get('snr.aiLang', 'ms');
   const t = (ms, en) => (lang === 'ms' ? ms : en);
-  let study = LS.get('snr.aiStudy', null);
+  // one study per chart timeframe + mode + price source, so switching TF keeps the other studies
+  const skey = () => A.S.tf + '|' + A.S.mode + '|' + (A.demo ? 'demo' : A.S.src);
+  let studies = LS.get('snr.aiStudies', {});
+  const oldStudy = LS.get('snr.aiStudy', null);
+  if (oldStudy && !Object.keys(studies).length) studies[oldStudy.tf + '|' + oldStudy.mode + '|' + (A.demo ? 'demo' : A.S.src)] = oldStudy;
+  let study = studies[skey()] || null;
+  function pickStudy() { study = studies[skey()] || null; return study; }
+  function saveStudy() {
+    studies[skey()] = study;
+    const keys = Object.keys(studies).sort((a, b) => studies[b].at - studies[a].at);
+    for (const k of keys.slice(4)) delete studies[k];
+    LS.set('snr.aiStudies', studies);
+    try { localStorage.removeItem('snr.aiStudy'); } catch (e) {}
+  }
   let log = LS.get('snr.aiLog', []);
   let learning = false, learnErr = '';
   let tab = 'learn';
@@ -88,13 +101,21 @@
     return undefined;
   }
 
-  function features(B, atr, s) {
+  function features(B, atr, s, cx) {
     const i = s.i, b = B[i], a = atr[i] || 1e-9, rng = b.h - b.l || 1e-9;
+    const x = cx && cx[i];
     const mom = i >= 3 ? (b.c - B[i - 3].c) * s.side / a : 0;
     const wick = s.side === 1 ? (Math.min(b.o, b.c) - b.l) / rng : (b.h - Math.max(b.o, b.c)) / rng;
     const h = new Date((b.t + 8 * 3600) * 1000).getUTCHours();
     const sess = h >= 7 && h < 15 ? 'Asia' : h >= 15 && h < 20 ? 'London' : h >= 20 || h < 2 ? 'New York' : 'Late';
-    return { side: s.side, zone: s.zoneTf, fresh: !!s.fresh, emaOk: !(s.why || []).includes('against EMA50'), lvl: s.lvl, mom: +mom.toFixed(2), wick: +wick.toFixed(2), sess };
+    const f = { side: s.side, zone: s.zoneTf, fresh: !!s.fresh, emaOk: !(s.why || []).includes('against EMA50'), lvl: s.lvl, mom: +mom.toFixed(2), wick: +wick.toFixed(2), sess };
+    if (x) {
+      // top-down: D1 / H4 / H1 trend relative to the trade, and how many agree (+3 all with you, -3 all against)
+      const rel = (v) => (v === s.side ? 'with' : v === -s.side ? 'against' : 'flat');
+      f.d1 = rel(x.d); f.h4 = rel(x.h4); f.h1 = rel(x.h1);
+      f.align = [x.d, x.h4, x.h1].reduce((acc, v) => acc + (v === s.side) - (v === -s.side), 0);
+    }
+    return f;
   }
   // the move: does price go 1.5 ATR our way before 1.5 ATR against (within 30 bars)?
   function outcome(B, atr, s) {
@@ -124,7 +145,44 @@
       htf[tf2] = (await A.get(tf2, cnt)).filter((b) => b.done !== false);
     }
     if (isPaxg()) { B = B.filter((b) => !weekend(b.t)); for (const k in htf) htf[k] = htf[k].filter((b) => !weekend(b.t)); }
+    while (ctxBusy) await new Promise((r) => setTimeout(r, 200));
+    await refreshCtx(true);
     return { B, htf };
+  }
+
+  // ---------- top-down context (D1 / H4 / H1, plus M15 / M5 for the TF map) ----------
+  let ctxBars = null, ctxAt = 0, mapBars = {}, lcx = null, lcxKey = '', ctxBusy = false;
+  const mergeBars = (a, b) => { const m = new Map(); for (const x of a || []) m.set(x.t, x); for (const x of b || []) m.set(x.t, x); return [...m.values()].sort((p, q) => p.t - q.t); };
+  // full = long history for a study (D1 400 days, H4 1 year, H1 6 months); otherwise a short refresh
+  async function refreshCtx(full) {
+    if (!window.AIContext || ctxBusy) return;
+    ctxBusy = true;
+    try {
+      const want = full ? { D: 400, H4: 2200, H1: 4400 } : { D: ctxBars ? 5 : 400, H4: 300, H1: 300 };
+      const next = Object.assign({}, ctxBars || {});
+      for (const tf in want) {
+        try {
+          let b = (await A.get(tf, want[tf])).filter((x) => x.done !== false);
+          if (isPaxg()) b = b.filter((x) => !weekend(x.t));
+          next[tf] = full ? b : mergeBars(next[tf], b);
+        } catch (e) { /* this price source may not have this timeframe */ }
+      }
+      for (const tf of ['M15', 'M5']) {
+        try { let b = (await A.get(tf, tf === 'M5' ? 1000 : 400)).filter((x) => x.done !== false); if (isPaxg()) b = b.filter((x) => !weekend(x.t)); mapBars[tf] = b; } catch (e) {}
+      }
+      ctxBars = next; ctxAt = Date.now();
+    } finally { ctxBusy = false; }
+  }
+  function liveCx() {
+    const B = A.closedBars;
+    if (!ctxBars || !B.length || !window.AIContext) return null;
+    const key = B.length + ':' + B[B.length - 1].t + ':' + ctxAt + ':' + A.S.tf;
+    if (key !== lcxKey) { lcx = AIContext.build(B, A.S.tf, ctxBars); lcxKey = key; }
+    return lcx;
+  }
+  function tfMap() {
+    if (!ctxBars || !window.AIContext) return null;
+    return AIContext.snapshot({ D: ctxBars.D, H4: ctxBars.H4, H1: ctxBars.H1, M15: mapBars.M15, M5: mapBars.M5 });
   }
 
   async function learn(manual) {
@@ -135,13 +193,14 @@
       const S = A.S, spread = +S.spreadUsd || 0;
       const r = SnR.run(B, S.tf, htf, Object.assign({}, A.engSettings(), { showRisk: 2, rec: true }));
       const atr = r.atr, items = [];
+      const cx = ctxBars && window.AIContext ? AIContext.build(B, S.tf, ctxBars) : null;
       for (const s of r.signals) {
         const o = outcome(B, atr, s);
         if (!o) continue;
         const R = {};
         for (const m of METHODS) { const v = runMethod(m.id, B, atr, s, spread); if (v != null) R[m.id] = +v.toFixed(3); }
         if (R.close == null) continue;
-        items.push({ t: s.t, i: s.i, f: features(B, atr, s), good: o.good, dip: o.dip, path: o.path, c1: o.c1, R, atrPips: atr[s.i] / 0.1, s: { sl: s.sl, zl: s.zoneLo, zh: s.zoneHi } });
+        items.push({ t: s.t, i: s.i, f: features(B, atr, s, cx), good: o.good, dip: o.dip, path: o.path, c1: o.c1, R, atrPips: atr[s.i] / 0.1, s: { sl: s.sl, zl: s.zoneLo, zh: s.zoneHi } });
       }
       if (items.length < 20) throw new Error(t('Setup terlalu sedikit untuk dikaji (' + items.length + ').', 'Too few setups to study (' + items.length + ').'));
       const days = new Set(items.map((x) => Math.floor((x.t + 8 * 3600) / 86400))).size;
@@ -161,6 +220,7 @@
       const groups = {
         sess: ['Asia', 'London', 'New York', 'Late'], zone: [...new Set(items.map((x) => x.f.zone))], fresh: [true, false], emaOk: [true, false], mom: ['with', 'flat', 'against'],
       };
+      if (cx) { groups.d1 = ['with', 'flat', 'against']; groups.h4 = ['with', 'flat', 'against']; groups.h1 = ['with', 'flat', 'against']; groups.align = [3, 2, 1, 0, -1, -2, -3]; }
       const momB = (x) => (x.f.mom > 0.5 ? 'with' : x.f.mom < -0.5 ? 'against' : 'flat');
       const cond = {};
       for (const k in groups) cond[k] = groups[k].map((v) => { const l = items.filter((x) => (k === 'mom' ? momB(x) : x.f[k]) === v); return { v, n: l.length, g: rate(l), r: stat(l, 'close').r }; }).filter((x) => x.n > 0);
@@ -184,8 +244,8 @@
       log.unshift({ at: study.at, n: study.n, adopted, baseR: base.all.r, bestR: meth.find((m) => m.id === adopted).all.r, note: note.join(' · ') });
       log = log.slice(0, 30);
       LS.set('snr.aiLog', log);
-      LS.set('snr.aiStudy', study);
-      if (window.AIC) window.AIC.afterLearn({ B, r, spread, study });
+      saveStudy();
+      if (window.AIC) window.AIC.afterLearn({ B, r, spread, study, cx });
       setTimeout(() => explainNew(true), 0);
       addFeed(() => t(`Siap belajar ${study.n} setup (${study.tradingDays} hari). Entry terbaik: ${mName(adopted)}. Candle 1 ikut arah: ${pct(study.c1w.g)} menjadi, lawan arah: ${pct(study.c1a.g)}.`, `Studied ${study.n} setups (${study.tradingDays} days). Best entry: ${mName(adopted)}. Candle 1 with you: ${pct(study.c1w.g)} worked, against: ${pct(study.c1a.g)}.`), 'learn');
     } catch (e) {
@@ -212,7 +272,7 @@
   // ---------- similar past setups, grades ----------
   function similar(f) {
     const cand = study.items.filter((x) => x.f.side === f.side);
-    const dist = (x) => Math.abs(x.f.mom - f.mom) + Math.abs(x.f.wick - f.wick) * 2 + (x.f.zone !== f.zone) + 0.7 * (x.f.fresh !== f.fresh) + 0.7 * (x.f.sess !== f.sess) + 0.7 * (x.f.emaOk !== f.emaOk) + 0.3 * Math.abs(x.f.lvl - f.lvl);
+    const dist = (x) => Math.abs(x.f.mom - f.mom) + Math.abs(x.f.wick - f.wick) * 2 + (x.f.zone !== f.zone) + 0.7 * (x.f.fresh !== f.fresh) + 0.7 * (x.f.sess !== f.sess) + 0.7 * (x.f.emaOk !== f.emaOk) + 0.3 * Math.abs(x.f.lvl - f.lvl) + (x.f.align != null && f.align != null ? 0.25 * Math.abs(x.f.align - f.align) : 0);
     return cand.map((x) => ({ x, d: dist(x) })).sort((a, b) => a.d - b.d).slice(0, Math.min(31, cand.length)).map((o) => o.x);
   }
   const gradeOf = (g) => (g >= 0.6 ? 'A' : g >= 0.45 ? 'B' : 'C');
@@ -226,9 +286,9 @@
     if (!B[s.i] || B[s.i].t !== s.t) return null;
     let v = sigCache.get(key);
     if (!v) {
-      const near = similar(features(B, A.res.atr, s));
+      const near = similar(features(B, A.res.atr, s, liveCx()));
       const g = near.length ? near.filter((x) => x.good).length / near.length : 0;
-      v = { grade: gradeOf(g), g, up: near.filter((x) => x.good).length, n: near.length, f: features(B, A.res.atr, s) };
+      v = { grade: gradeOf(g), g, up: near.filter((x) => x.good).length, n: near.length, f: features(B, A.res.atr, s, liveCx()) };
       sigCache.set(key, v);
     }
     const b1 = B[s.i + 1];
@@ -251,13 +311,15 @@
     add(find('emaOk', f.emaOk), f.emaOk ? 'ikut arah EMA50' : 'lawan arah EMA50', f.emaOk ? 'with the EMA50 trend' : 'against the EMA50 trend');
     add(find('mom', momB), { with: 'momentum ikut arah masa entry', flat: 'momentum mendatar masa entry', against: 'harga datang laju ke zone' }[momB], { with: 'momentum with you at entry', flat: 'flat momentum at entry', against: 'price rushing into the zone' }[momB]);
     add(find('sess', f.sess), 'sesi ' + f.sess, 'the ' + f.sess + ' session');
+    const TD = { with: ['ikut arah', 'with you'], against: ['lawan arah', 'against you'], flat: ['mendatar', 'flat'] };
+    for (const [k, nm] of [['d1', 'D1'], ['h4', 'H4'], ['h1', 'H1']]) if (f[k]) add(find(k, f[k]), nm + ' ' + TD[f[k]][0], nm + ' ' + TD[f[k]][1]);
     if (c1 != null) { const c = c1 ? st.c1w : st.c1a; add({ g: c.g, n: c.n }, c1 ? 'candle 1 ikut arah' : 'candle 1 lawan arah', c1 ? 'candle 1 going your way' : 'candle 1 going against you'); }
     return out;
   }
   function explainTrade(q) {
     const B = A.view, res = A.res;
     if (!B[q.i] || B[q.i].t !== q.t) return null;
-    const f = features(B, res.atr, q);
+    const f = features(B, res.atr, q, liveCx());
     const b1 = B[q.i + 1], c1 = b1 ? (b1.c - B[q.i].c) * q.side > 0 : null;
     const win = q.result.r > 0, fs = factors(f, c1), base = study.goodRate;
     const pick = win ? fs.filter((x) => x.g > base + 0.03).sort((a, b) => b.g - a.g) : fs.filter((x) => x.g < base - 0.03).sort((a, b) => a.g - b.g);
@@ -302,7 +364,7 @@
     const s = res.signals[res.signals.length - 1];
     const age = closed.length - 1 - s.i;
     if (age > 8) return null;
-    const f = features(closed, res.atr, s);
+    const f = features(closed, res.atr, s, liveCx());
     const near = similar(f);
     if (!near.length) return null;
     const up = near.filter((x) => x.good).length;
@@ -444,11 +506,14 @@
       h += `<div style="margin-top:8px;border-top:1px solid rgba(232,181,71,.18);padding-top:6px"><div class="aiNote" style="margin:0 0 4px;color:#E8B547;font-weight:700">${t('UPDATE AI', 'AI UPDATES')}</div>` +
         feed.slice(0, 5).map((e, k) => `<div style="display:flex;gap:6px;font-size:12.5px;line-height:1.35;margin:4px 0"><span style="color:var(--mute);flex:none">${mytDate(e.at).split(' ')[1]}</span><span><span style="color:${col[e.kind] || '#d6d0c2'}">${esc(lang === 'ms' ? e.ms : e.en)}</span>${e.lesson ? `<br><button type="button" class="aiLink" data-fl="${k}">${t('Lihat gambar', 'See picture')}</button>` : ''}${e.ask ? ` <button type="button" class="aiLink" data-fa="${k}">${t('Tanya AI kenapa', 'Ask AI why')}</button>` : ''}</span></div>`).join('') + '</div>';
     }
+    const ml = mapLine();
+    if (ml) h += `<button type="button" class="aiLink" id="aiMapLine" style="display:block;text-align:left;text-decoration:none;color:#d6d0c2;margin:8px 0 0;font-size:12.5px">${ml} <span style="color:#E8B547">›</span></button>`;
     if (study && window.AIC) h += `<button type="button" class="aiLink" id="aiCtlLine" style="display:block;text-align:left;text-decoration:none;color:#d6d0c2;margin:8px 0 0;font-size:12.5px;line-height:1.4">${window.AIC.cardLine()} <span style="color:#E8B547">›</span></button>`;
     h += `<div class="aiCardBtns"><button class="aiBtn pri" type="button" id="aiOpen">AI Lab</button><button class="aiBtn" type="button" id="aiOpenLesson">${t('Lesson', 'Lessons')}</button><button class="aiBtn" type="button" id="aiAskCard">${t('Tanya AI', 'Ask AI')}</button></div>`;
     card.innerHTML = h;
     $('aiOpen').onclick = () => openLab('learn');
     const cl = $('aiCtlLine'); if (cl) cl.onclick = () => openLab('ctl');
+    const mlb = $('aiMapLine'); if (mlb) mlb.onclick = () => openLab('map');
     card.querySelectorAll('[data-fl]').forEach((b) => (b.onclick = () => { const e = feed[+b.dataset.fl]; if (e && e.lesson) openLab('lesson', e.lesson); }));
     card.querySelectorAll('[data-fa]').forEach((b) => (b.onclick = () => { const e = feed[+b.dataset.fa]; if (e && e.ask) openAsk(lang === 'ms' ? e.ask.ms : e.ask.en); }));
     const ab = $('aiAskCard'); if (ab) ab.onclick = () => openAsk('');
@@ -458,7 +523,7 @@
   function render() {
     if (!dlg.open && !document.contains(dlg)) return;
     $('aiLang').textContent = lang === 'ms' ? 'BM' : 'EN';
-    const tabs = [['learn', t('Apa AI belajar', 'What AI learned')], ['ctl', t('Kawal AI', 'AI Control')], ['setups', t('Setup AI', 'AI setups')], ['plan', t('Plan live', 'Live plan')], ['lesson', t('Lesson', 'Lessons')], ['log', t('Log', 'Log')]];
+    const tabs = [['learn', t('Apa AI belajar', 'What AI learned')], ['map', t('Peta TF', 'TF map')], ['ctl', t('Kawal AI', 'AI Control')], ['setups', t('Setup AI', 'AI setups')], ['plan', t('Plan live', 'Live plan')], ['lesson', t('Lesson', 'Lessons')], ['log', t('Log', 'Log')]];
     $('aiTabs').innerHTML = tabs.map(([k, n]) => `<button type="button" data-k="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('');
     $('aiTabs').onclick = (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) { tab = k; stopPlayer(); render(); } };
     const body = $('aiBody');
@@ -468,6 +533,7 @@
     if (learnErr) h += `<div class="aiWarn">${esc(learnErr)}</div>`;
     if (!study) { body.innerHTML = h + (learning ? '' : `<button class="aiBtn pri" type="button" id="aiLearn">${t('Mula belajar', 'Start learning')}</button>`); bindLearn(); return; }
     if (tab === 'learn') h += learnTab();
+    else if (tab === 'map') h += mapTab();
     else if (tab === 'ctl' && window.AIC) h += window.AIC.ctlTab();
     else if (tab === 'setups' && window.AIC) h += window.AIC.setupTab();
     else if (tab === 'plan') h += planTab();
@@ -492,9 +558,9 @@
     F.push(t(`Bila candle pertama ikut arah, ${pct(st.c1w.g)} setup menjadi. Bila candle pertama lawan arah, cuma ${pct(st.c1a.g)}.`, `When candle 1 goes your way, ${pct(st.c1w.g)} of setups work. When it goes against you, only ${pct(st.c1a.g)}.`));
     F.push(t(`${pct(st.dip03)} setup yang menjadi turun dulu sekurang-kurangnya ${Math.round(st.atrPips * 0.3)} pip sebelum bergerak. SL yang terlalu ketat senang kena.`, `${pct(st.dip03)} of good setups first moved at least ${Math.round(st.atrPips * 0.3)} pips against you. A very tight SL gets hit easily.`));
     const all = [];
-    const lab = { sess: t('Sesi', 'Session'), zone: 'Zone', fresh: t('Zone', 'Zone'), emaOk: 'EMA50', mom: 'Momentum' };
-    const vName = (k, v) => k === 'fresh' ? (v ? t('baru (belum diuji)', 'fresh') : t('dah diuji', 'tested')) : k === 'emaOk' ? (v ? t('ikut EMA50', 'with EMA50') : t('lawan EMA50', 'against EMA50')) : k === 'mom' ? ({ with: t('ikut arah', 'with you'), flat: t('mendatar', 'flat'), against: t('lawan arah', 'against you') }[v]) : k === 'zone' ? 'zone ' + v : v;
-    for (const k in st.cond) for (const c of st.cond[k]) if (c.n >= 15) all.push({ k, c, d: c.g - st.goodRate });
+    const lab = { sess: t('Sesi', 'Session'), zone: 'Zone', fresh: t('Zone', 'Zone'), emaOk: 'EMA50', mom: 'Momentum', d1: 'D1', h4: 'H4', h1: 'H1', align: t('TF besar sependapat', 'Higher TFs agreeing') };
+    const vName = (k, v) => k === 'fresh' ? (v ? t('baru (belum diuji)', 'fresh') : t('dah diuji', 'tested')) : k === 'emaOk' ? (v ? t('ikut EMA50', 'with EMA50') : t('lawan EMA50', 'against EMA50')) : k === 'mom' || k === 'd1' || k === 'h4' || k === 'h1' ? ({ with: t('ikut arah', 'with you'), flat: t('mendatar', 'flat'), against: t('lawan arah', 'against you') }[v]) : k === 'zone' ? 'zone ' + v : v;
+    for (const k in st.cond) if (k !== 'align') for (const c of st.cond[k]) if (c.n >= 15) all.push({ k, c, d: c.g - st.goodRate });
     all.sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
     for (const o of all.slice(0, 3)) F.push(t(`${lab[o.k]} ${vName(o.k, o.c.v)}: ${pct(o.c.g)} menjadi (${o.c.n} setup), purata semua ${pct(st.goodRate)}.`, `${lab[o.k]} ${vName(o.k, o.c.v)}: ${pct(o.c.g)} worked (${o.c.n} setups), overall ${pct(st.goodRate)}.`));
     h += `<div class="aiCard"><h3>${t('Apa AI jumpa', 'What the AI found')}</h3>${F.map((x) => `<p class="aiP">• ${esc(x)}</p>`).join('')}
@@ -507,6 +573,42 @@
     h += `<div class="aiCard"><h3>${t('Had AI ini', 'Limits')}</h3><p class="aiNote" style="margin:0">${t('AI belajar corak dari candle lama, jadi ia makin baik bila data bertambah. Ia tak nampak berita dan tak boleh jamin keputusan. Guna akaun demo dulu sehingga 100+ setup live memberi keputusan positif.', 'The AI learns patterns from past candles, so it improves with more data. It cannot see news and cannot promise results. Use a demo account until 100+ live setups show a positive result.')}</p></div>
       <button class="aiBtn" type="button" id="aiLearn">${t('Belajar semula sekarang', 'Learn again now')}</button>`;
     return h;
+  }
+
+  // ---------- TF map: D1 -> M5 ----------
+  const TFN = { D: 'D1', H4: 'H4', H1: 'H1', M15: 'M15', M5: 'M5' };
+  const ROLE = { D: ['Arah besar', 'Big direction'], H4: ['Arah sederhana', 'Medium direction'], H1: ['Struktur', 'Structure'], M15: ['Setup', 'Setup'], M5: ['Pencetus entry', 'Entry trigger'] };
+  function spark(x) {
+    const c = x.cl, e = x.em.filter((v) => v === v), all = c.concat(e), mn = Math.min(...all), mx = Math.max(...all), W = 120, H = 32;
+    const pt = (a) => a.map((v, i) => (i * W / (a.length - 1)).toFixed(1) + ',' + (H - (v - mn) / (mx - mn || 1) * H).toFixed(1)).join(' ');
+    const col = x.trend < 0 ? '#ef5350' : x.trend > 0 ? '#26a69a' : '#aaa';
+    return `<svg width="${W}" height="${H}" aria-hidden="true"><polyline points="${pt(e)}" fill="none" stroke="#2962ff" stroke-width="1.2"/><polyline points="${pt(c)}" fill="none" stroke="${col}" stroke-width="1.6"/></svg>`;
+  }
+  const pill = (v) => v > 0 ? `<span class="aiTag" style="background:#123a35;color:#7fe0d4">${t('Naik', 'Up')}</span>` : v < 0 ? `<span class="aiTag" style="background:#3a1d1a;color:#ff8a87">${t('Turun', 'Down')}</span>` : `<span class="aiTag" style="color:#bbb">${t('Mendatar', 'Flat')}</span>`;
+  function mapTab() {
+    const m = tfMap();
+    if (!m || !Object.keys(m).length) { if (!ctxBusy) refreshCtx(false).then(() => { if (dlg.open && tab === 'map') render(); renderCard(); }); return `<div class="aiCard"><p class="aiP">${t('AI sedang ambil candle D1, H4, H1, M15 dan M5…', 'The AI is loading D1, H4, H1, M15 and M5 candles…')}</p></div>`; }
+    let h = `<div class="aiCard"><h3>${t('Apa AI nampak sekarang', 'What the AI sees now')}</h3>`;
+    const tfs = ['D', 'H4', 'H1', 'M15', 'M5'].filter((k) => m[k]);
+    tfs.forEach((k, j) => {
+      const x = m[k];
+      h += `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;${j ? 'border-top:1px solid #222' : ''}"><b style="width:40px;color:#f3d27a">${TFN[k]}</b><span style="flex:1;font-size:13px">${t(ROLE[k][0], ROLE[k][1])}<br><span class="aiNote">EMA50 ${fmt(x.ema)}${x.brk ? ' · ' + (x.brk > 0 ? t('baru pecah high', 'just broke a high') : t('baru pecah low', 'just broke a low')) : ''}</span></span>${spark(x)}${pill(x.trend)}</div>`;
+    });
+    const up = tfs.filter((k) => m[k].trend > 0).length, dn = tfs.filter((k) => m[k].trend < 0).length, n = tfs.length;
+    h += `</div><div class="aiCard"><h3>${t('Keselarasan', 'Alignment')}</h3><div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:#222"><div style="width:${up / n * 100}%;background:#26a69a"></div><div style="width:${(n - up - dn) / n * 100}%;background:#444"></div><div style="width:${dn / n * 100}%;background:#ef5350"></div></div>
+      <p class="aiP">${up > dn ? t(`<b style="color:#4cc9b0">${up} daripada ${n} TF naik.</b> Arah besar sokong BUY.`, `<b style="color:#4cc9b0">${up} of ${n} timeframes up.</b> The bigger picture favours BUY.`) : dn > up ? t(`<b style="color:#ff8a87">${dn} daripada ${n} TF turun.</b> Arah besar sokong SELL.`, `<b style="color:#ff8a87">${dn} of ${n} timeframes down.</b> The bigger picture favours SELL.`) : t('TF bercampur. Tiada arah jelas.', 'Timeframes are mixed. No clear direction.')}</p>`;
+    // what the study learned about higher timeframes
+    if (study && study.cond && study.cond.d1) {
+      const row = (k) => (study.cond[k] || []).filter((c) => c.n >= 10).map((c) => `<td>${c.v === 'with' ? t('ikut', 'with') : c.v === 'against' ? t('lawan', 'against') : t('datar', 'flat')}: ${pct(c.g)} <span class="aiNote">(${c.n})</span></td>`).join('');
+      h += `<table class="aiT" style="margin-top:6px"><tr><th colspan="4">${t('Setup SnR yang menjadi, ikut arah TF besar', 'SnR setups that worked, by higher-TF direction')}</th></tr>${['d1', 'h4', 'h1'].map((k) => `<tr><td><b>${k.toUpperCase()}</b></td>${row(k)}</tr>`).join('')}</table>
+        <p class="aiNote">${t('Kalau peratus "ikut" tak lebih tinggi dari "lawan", maksudnya arah TF besar belum membantu setup ini dalam data 2 bulan. AI tetap guna dalam gred dan cari gabungan lain.', 'If "with" is not higher than "against", the higher-TF direction has not helped this setup in the 2-month data. The AI still uses it in grades and looks for other combinations.')}</p>`;
+    }
+    return h + '</div>';
+  }
+  function mapLine() {
+    const m = tfMap(); if (!m) return '';
+    const ic = (v) => (v > 0 ? '<span style="color:#4cc9b0">▲</span>' : v < 0 ? '<span style="color:#ff8a87">▼</span>' : '<span style="color:#999">–</span>');
+    return ['D', 'H4', 'H1', 'M15', 'M5'].filter((k) => m[k]).map((k) => `${TFN[k]} ${ic(m[k].trend)}`).join(' &nbsp;');
   }
 
   function planTab() {
@@ -781,7 +883,7 @@ How to answer:
       if (window.AIC) window.AIC.onCompute(initial);
       renderCard();
       if (dlg.open && tab === 'plan') render();
-      if (initial && study && (study.tf !== A.S.tf || study.mode !== A.S.mode)) setTimeout(() => learn(false), 1500);
+      if (initial) { pickStudy(); if (study && Date.now() - study.at > 6 * 3600e3) setTimeout(() => learn(false), 1500); else if (!study && studies && Object.keys(studies).length) setTimeout(() => learn(false), 1500); }
       const res = A.res; if (!res || !study || initial || A.replay) { if (res && res.signals.length) { const s = res.signals[res.signals.length - 1]; lastSigKey = s.t + ':' + s.side; } return; }
       explainNew(false);
       const L = liveSetup(); if (!L) return;
@@ -801,11 +903,14 @@ How to answer:
         notify('AI: ' + msg(), 'ai-c1-' + key); addFeed(msg, 'warn');
       }
     },
-    learn, open: openLab, signalInfo, t, notify, mytDate,
+    learn, open: openLab, signalInfo, t, notify, mytDate, skey, liveCx,
     addFeed: (fn, kind) => addFeed(fn, kind),
     get study() { return study; },
   };
   renderCard();
+  // top-down context: load soon after start, refresh every 10 minutes
+  setTimeout(() => refreshCtx(false).then(() => { renderCard(); if (dlg.open && tab === 'map') render(); }), 4000);
+  setInterval(() => { if (!document.hidden) refreshCtx(false).then(() => { renderCard(); if (dlg.open && tab === 'map') render(); }); }, 10 * 60e3);
   // learn on start (if the last study is old) and every 6 hours while the app is open
   setTimeout(() => { if (!study || Date.now() - study.at > 6 * 3600e3) learn(false); }, 8000);
   setInterval(() => { if (!document.hidden && (!study || Date.now() - study.at > 6 * 3600e3)) learn(false); }, 10 * 60e3);

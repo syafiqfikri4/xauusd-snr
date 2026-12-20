@@ -27,15 +27,30 @@
     { id: 'london', ms: 'sesi London', en: 'London session' },
     { id: 'ny', ms: 'sesi New York', en: 'New York session' },
     { id: 'big', ms: 'candle besar', en: 'big candle' },
+    // top-down blocks from D1 / H4 / H1 (ai-context.js)
+    { id: 'd1With', ms: 'D1 ikut arah', en: 'D1 with you' },
+    { id: 'd1Against', ms: 'D1 lawan arah', en: 'D1 against you' },
+    { id: 'h4With', ms: 'H4 ikut arah', en: 'H4 with you' },
+    { id: 'h4Against', ms: 'H4 lawan arah', en: 'H4 against you' },
+    { id: 'h1Brk', ms: 'H1 baru pecah struktur', en: 'H1 just broke structure' },
+    { id: 'h1Pull', ms: 'pullback ke EMA50 H1', en: 'pullback to H1 EMA50' },
+    { id: 'h4Lvl', ms: 'di level swing H4', en: 'at an H4 swing level' },
+    { id: 'pdSweep', ms: 'sweep high/low semalam', en: 'sweep of yesterday high/low', trig: 1 },
+    { id: 'align3', ms: 'D1+H4+H1 sependapat', en: 'D1+H4+H1 agree' },
   ];
   const IDX = {}; BLOCKS.forEach((b, k) => (IDX[b.id] = k));
   const TRIG = BLOCKS.reduce((m, b, k) => (b.trig ? m | (1 << k) : m), 0);
   const SESS = (1 << IDX.asia) | (1 << IDX.london) | (1 << IDX.ny);
+  const bit = (id) => 1 << IDX[id];
+  // pairs that never go together in one setup
+  const CLASH = [bit('zA') | bit('zB'), bit('emaWith') | bit('emaAgainst'), bit('d1With') | bit('d1Against'), bit('h4With') | bit('h4Against'),
+    bit('align3') | bit('d1With'), bit('align3') | bit('d1Against'), bit('align3') | bit('h4With'), bit('align3') | bit('h4Against')];
+  const clash = (m) => CLASH.some((c) => (m & c) === c);
 
   function hourMyt(t) { return new Date((t + 8 * 3600) * 1000).getUTCHours(); }
 
   // bitmask of blocks for bar i, side 1 = BUY, -1 = SELL (SELL is the mirror of BUY)
-  function blocks(B, atr, ema, rec, i, side) {
+  function blocks(B, atr, ema, rec, i, side, cx) {
     if (i < 12) return 0;
     const b = B[i], p = B[i - 1], A = atr[i], E = ema[i];
     if (!(A > 0)) return 0;
@@ -73,6 +88,17 @@
     const h = hourMyt(b.t);
     if (h >= 7 && h < 15) set('asia'); else if (h >= 15 && h < 20) set('london'); else if (h >= 20 || h < 2) set('ny');
     if (rng >= 1.3 * A) set('big');
+    const x = cx && cx[i];
+    if (x) {
+      if (x.d === side) set('d1With'); else if (x.d === -side) set('d1Against');
+      if (x.h4 === side) set('h4With'); else if (x.h4 === -side) set('h4Against');
+      if (x.brk1 === side) set('h1Brk');
+      if (x.pull1 && x.h1 === side) set('h1Pull');
+      const lv = up ? x.sup4 : x.res4;
+      if (lv === lv && Math.abs((up ? b.l : b.h) - lv) <= 0.3 * x.a4) set('h4Lvl');
+      if (up ? (b.l < x.pdl && b.c > x.pdl) : (b.h > x.pdh && b.c < x.pdh)) set('pdSweep');
+      if (x.d === side && x.h4 === side && x.h1 === side) set('align3');
+    }
     return m;
   }
 
@@ -121,8 +147,8 @@
 
   // the search. data: {B, atr, ema, rec, spread}. Returns {found: [...], tried, perDay}
   function discover(data, opt) {
-    const o = Object.assign({ minTrain: 30, minTest: 8, trainR: 0.08, testR: 0.03, keep: 4, gap: 3 }, opt || {});
-    const { B, atr, ema, rec, spread } = data;
+    const o = Object.assign({ minTrain: 30, minTest: 10, trainR: 0.1, testR: 0.05, keep: 6, gap: 3 }, opt || {});
+    const { B, atr, ema, rec, spread, cx } = data;
     const N = B.length, cut = Math.floor(N * 0.75);
     const M = { 1: new Uint32Array(N), '-1': new Uint32Array(N) }, R = { 1: new Float32Array(N), '-1': new Float32Array(N) };
     for (const side of [1, -1]) {
@@ -130,20 +156,19 @@
         const r = result(B, atr, i, side, spread);
         if (r == null) { R[side][i] = NaN; continue; }  // also undefined (no valid plan)
         R[side][i] = r;
-        M[side][i] = blocks(B, atr, ema, rec, i, side);
+        M[side][i] = blocks(B, atr, ema, rec, i, side, cx);
       }
     }
     // candidate masks: 1-2 triggers + up to 2 context blocks, max 3 blocks, at most one session
     const nb = BLOCKS.length, masks = [];
     for (let a = 0; a < nb; a++) for (let b = a + 1; b < nb; b++) {
       const m2 = (1 << a) | (1 << b);
-      if (m2 & TRIG) masks.push(m2);
+      if ((m2 & TRIG) && !clash(m2)) masks.push(m2);
       for (let c = b + 1; c < nb; c++) {
         const m3 = m2 | (1 << c);
         if (!(m3 & TRIG)) continue;
         const ss = m3 & SESS; if (ss & (ss - 1)) continue;
-        if ((m3 & (1 << IDX.zA)) && (m3 & (1 << IDX.zB))) continue;
-        if ((m3 & (1 << IDX.emaWith)) && (m3 & (1 << IDX.emaAgainst))) continue;
+        if (clash(m3)) continue;
         masks.push(m3);
       }
     }
@@ -186,10 +211,10 @@
 
   // live check on the chart bars: every bar where a setup fired
   function scan(data, setup, from) {
-    const { B, atr, ema, rec } = data, out = [];
+    const { B, atr, ema, rec, cx } = data, out = [];
     let last = -1e9;
     for (let i = Math.max(12, from || 0); i < B.length; i++) {
-      if ((blocks(B, atr, ema, rec, i, setup.side) & setup.mask) !== setup.mask) continue;
+      if ((blocks(B, atr, ema, rec, i, setup.side, cx) & setup.mask) !== setup.mask) continue;
       if (i - last < 3) continue;
       last = i;
       const P = plan(B, atr, i, setup.side);

@@ -81,7 +81,7 @@ pre.show{display:block}
     var box = document.getElementById('newsList'), btn = document.getElementById('newsCopy'), txt = '';
     var fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     function ny(s) { var p = {}; fmt.formatToParts(new Date(s * 1000)).forEach(function (x) { p[x.type] = x.value; }); return p.year + '-' + p.month + '-' + p.day + ' ' + p.hour + ':' + p.minute; }
-    Promise.all(['news/history.json', 'news/thisweek.json'].map(function (f) { return get(f).then(function (r) { return r.json(); }).catch(function () { return { events: [] }; }); })).then(function (all) {
+    Promise.all(['news/history.json', 'news/thisweek.json'].map(function (f) { return get('https://raw.githubusercontent.com/syafiqfikri4/xauusd-snr/main/' + f).catch(function () { return get(f); }).then(function (r) { return r.json(); }).catch(function () { return { events: [] }; }); })).then(function (all) {
       var seen = {}, list = [], now = Date.now() / 1000 - 86400;
       all.forEach(function (d) { (d.events || []).forEach(function (e) { var k = e.title + e.t; if (e.country === 'USD' && e.impact === 'High' && e.t >= now && !seen[k]) { seen[k] = 1; list.push(e); } }); });
       list.sort(function (a, b) { return a.t - b.t; });

@@ -22,6 +22,7 @@
   // ---------- calendar ----------
   let cal = LS.get('snr.newsCal', []);   // [{t, title, country, impact, forecast, previous, actual}]
   let loadedAt = 0, loadErr = '';
+  const RAW = 'https://raw.githubusercontent.com/syafiqfikri4/xauusd-snr/main/';
   async function getJson(url) {
     const r = await fetch(url + '?t=' + Date.now(), { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status + ' ' + url);
@@ -31,7 +32,8 @@
     try {
       const out = new Map();
       for (const f of ['news/history.json', 'news/thisweek.json']) {
-        try { const d = await getJson(f); for (const e of d.events || []) out.set(e.country + '|' + e.title + '|' + e.t, e); } catch (e) { loadErr = e.message; }
+        // the GitHub copy updates as soon as the hourly job saves it; the site copy is the fallback
+        try { const d = await getJson(RAW + f).catch(() => getJson(f)); for (const e of d.events || []) out.set(e.country + '|' + e.title + '|' + e.t, e); } catch (e) { loadErr = e.message; }
       }
       if (out.size) { cal = [...out.values()].sort((a, b) => a.t - b.t); LS.set('snr.newsCal', cal.slice(-1500)); loadErr = ''; }
       loadedAt = Date.now();

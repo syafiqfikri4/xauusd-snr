@@ -201,9 +201,11 @@ function drawIndicator(ts, right, h) {
   }
   ctx.setLineDash([]);
   // zones: box from the swing candle, extended right; label right of the last bar
-  const lastX = X(bars.length - 1) ?? right;
   const labY = [];
-  for (const z of (S.shZones ? res.zones : [])) {
+  const lastC = bars.length ? bars[bars.length - 1].c : 0;
+  const near = (side) => res.zones.filter((z) => z.side === side).sort((a, b) => Math.abs((a.lo + a.hi) / 2 - lastC) - Math.abs((b.lo + b.hi) / 2 - lastC))[0];
+  const shownZ = S.shZones ? [near(1), near(-1)].filter(Boolean) : [];
+  for (const z of shownZ) {
     const y1 = Y(z.hi), y2 = Y(z.lo);
     if (y1 == null || y2 == null) continue;
     const bt = barTimeAtOrAfter(z.t1);
@@ -217,10 +219,12 @@ function drawIndicator(ts, right, h) {
     if (x > 0) { if (z.kind === 1) tag(x, y1, 'start', rgba(c, 0.85), '#fff', 'down'); else tag(x, y2, 'start', rgba(c, 0.85), '#fff', 'up'); }
     ctx.font = F(11);
     ctx.fillStyle = riskCol(z.lvl);
-    let ly = (y1 + y2) / 2 + 4;
+    let ly = sup ? y2 + 13 : y1 - 4;
     while (labY.some((u) => Math.abs(u - ly) < 14)) ly += sup ? 14 : -14;
     labY.push(ly);
-    ctx.fillText((sup ? 'Support ' : 'Resistance ') + z.tf + ' | ' + z.risk + ' risk', Math.min(lastX + 60, right - 240), ly);
+    ctx.textAlign = 'right';
+    ctx.fillText((sup ? 'Support ' : 'Resistance ') + z.tf + ' · ' + z.risk, right - 8, ly);
+    ctx.textAlign = 'left';
   }
   // signals: zone box at the signal, short Entry/SL/TP lines (20 bars); price labels only on the latest
   const sigs = res.signals, last = sigs[sigs.length - 1];
@@ -228,12 +232,12 @@ function drawIndicator(ts, right, h) {
     const x0 = X(s.i), x2 = X(s.i + 20), xb = X(s.i - 12);
     if (x0 == null || x2 == null || x2 < 0 || xb > right) continue;
     const c = s.side === 1 ? TV.teal : TV.red;
+    const ai = window.AI && window.AI.signalInfo ? window.AI.signalInfo(s) : null;
+    ctx.globalAlpha = ai && ai.skip ? 0.35 : 1;
     const zy1 = Y(s.zoneHi), zy2 = Y(s.zoneLo);
     if (zy1 != null && zy2 != null) {
       ctx.fillStyle = rgba(c, 0.18); ctx.fillRect(xb, zy1, x2 - xb, Math.max(2, zy2 - zy1));
       ctx.strokeStyle = rgba(c, 0.6); ctx.lineWidth = 1; ctx.strokeRect(xb + 0.5, zy1 + 0.5, x2 - xb - 1, Math.max(2, zy2 - zy1) - 1);
-      ctx.font = F(11); ctx.fillStyle = c;
-      ctx.fillText((s.side === 1 ? 'Support ' : 'Resistance ') + s.zoneTf + ' | ' + s.risk, xb + 3, zy1 + 11);
     }
     const ln = (p, col, dash) => { const y = Y(p); if (y == null) return; ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash(dash ? [5, 4] : []); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x2, y); ctx.stroke(); };
     if (S.shLines) { ln(s.en, TV.yellow, false); ln(s.sl, TV.red, true); ln(s.tp1, TV.lime, true); ln(s.tp2, TV.green, true); }
@@ -248,16 +252,27 @@ function drawIndicator(ts, right, h) {
         else { ctx.moveTo(x0, ty); ctx.lineTo(x0 - sz, ty - sz * 1.6); ctx.lineTo(x0 + sz, ty - sz * 1.6); }
         ctx.fill();
         if (s === last) {
-          const txt = (buy ? 'BUY' : 'SELL') + (s.lim ? ' LIMIT' : '') + ' | ' + s.risk + ' risk\nEntry ' + s.en.toFixed(2) + (s.lim ? ' (limit)' : ' (now)') + '\nSL ' + Math.round(s.slPips) + 'p';
-          tag(x0, buy ? ty + sz * 1.6 + 2 : ty - sz * 1.6 - 2, txt, c, '#fff', buy ? 'up' : 'down');
+          const txt = (buy ? 'BUY' : 'SELL') + ' · ' + s.risk + (ai && ai.grade ? ' · AI ' + ai.grade : '') + (ai && ai.skip ? ' skip' : '');
+          const ga = ctx.globalAlpha; ctx.globalAlpha = 1;
+          tag(x0, buy ? ty + sz * 1.6 + 2 : ty - sz * 1.6 - 2, txt, ai && ai.skip ? '#5d5d5d' : ai && ai.grade === 'A' ? '#B8862B' : c, '#fff', buy ? 'up' : 'down');
+          ctx.globalAlpha = ga;
         }
       }
+      // candle 1 check from the AI study
+      const b1 = bars[s.i + 1];
+      if (ai && ai.c1 != null && b1) {
+        const x1 = X(s.i + 1), yy = buy ? Y(b1.h) - 8 : Y(b1.l) + 16;
+        if (x1 != null && yy != null) { ctx.font = F(13, 700); ctx.fillStyle = ai.c1 ? TV.lime : '#ff6b6b'; ctx.textAlign = 'center'; ctx.fillText(ai.c1 ? '✓' : '✗', x1, yy); ctx.textAlign = 'left'; }
+      }
     }
+    ctx.globalAlpha = 1;
     if (s === last && S.shLines) {
-      tag(x2, Y(s.en), 'ENTRY ' + s.en.toFixed(2), TV.yellow, '#000', 'left');
-      tag(x2, Y(s.sl), 'SL ' + s.sl.toFixed(2), TV.red, '#fff', 'left');
-      tag(x2, Y(s.tp1), 'TP1 ' + s.tp1.toFixed(2), TV.lime, '#000', 'left');
-      tag(x2, Y(s.tp2), 'TP2 ' + s.tp2.toFixed(2), TV.green, '#fff', 'left');
+      // price tags stacked so they never overlap
+      const tags = [[s.tp2, 'TP2 ' + s.tp2.toFixed(2), TV.green, '#fff'], [s.tp1, 'TP1 ' + s.tp1.toFixed(2), TV.lime, '#000'], [s.en, 'ENTRY ' + s.en.toFixed(2), TV.yellow, '#000'], [s.sl, 'SL ' + s.sl.toFixed(2), TV.red, '#fff']]
+        .map((q) => ({ y: Y(q[0]), t: q[1], bg: q[2], fg: q[3] })).filter((q) => q.y != null).sort((a, b) => a.y - b.y);
+      let py = -1e9;
+      const tx = Math.min(x2, right - 96);
+      for (const q of tags) { const ly = Math.max(q.y, py + 17); py = ly; if (Math.abs(ly - q.y) > 1) { ctx.strokeStyle = q.bg; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(tx, q.y); ctx.lineTo(tx + 4, ly); ctx.stroke(); } tag(tx + 4, ly, q.t, q.bg, q.fg, 'left'); }
     }
   }
 }
@@ -507,7 +522,7 @@ $('tools').addEventListener('click', (e) => {
   else if (b.id === 'undoBtn') { shapes.pop(); selI = -1; saveShapes(); draw(); }
   else if (b.id === 'clearBtn') {
     if (b.dataset.armed) { shapes = []; selI = -1; saveShapes(); draw(); delete b.dataset.armed; b.firstElementChild.textContent = 'Clear'; }
-    else { b.dataset.armed = '1'; b.firstElementChild.textContent = 'Tap again'; setTimeout(() => { delete b.dataset.armed; b.firstElementChild.textContent = 'Clear'; }, 3000); }
+    else { b.dataset.armed = '1'; b.firstElementChild.textContent = 'Sure?'; setTimeout(() => { delete b.dataset.armed; b.firstElementChild.textContent = 'Clear'; }, 3000); }
   }
 });
 
@@ -1286,6 +1301,19 @@ window.APP = {
   get S() { return S; }, get res() { return res; }, get bars() { return allBars; }, get htf() { return htf; }, get demo() { return demo; },
   get replay() { return !!replay; }, get: (tf, n) => get(tf, n), htfNeeded, engSettings, fmt, esc, OFF, beep,
   get srcName() { return srcName(); }, get m1() { return m1; },
+  get closedBars() { return bars.filter((b) => b.done !== false); },
+  get view() { return bars; },
+  redraw: () => requestAnimationFrame(draw),
+  snapshot() {
+    try {
+      const c = chart.takeScreenshot(), g = c.getContext('2d');
+      g.drawImage(cv, 0, 0, c.width, c.height);
+      const k = Math.min(1, 1400 / c.width), o = document.createElement('canvas');
+      o.width = Math.round(c.width * k); o.height = Math.round(c.height * k);
+      o.getContext('2d').drawImage(c, 0, 0, o.width, o.height);
+      return o.toDataURL('image/jpeg', 0.85);
+    } catch (e) { return null; }
+  },
 };
 if (location.hash === '#binance') { S.src = 'binance'; save(); history.replaceState(null, '', location.pathname); loadAll(); } else if (location.hash === '#demo') { demo = true; loadAll(); } else if (connected()) loadAll(); else openSettings();
 }

@@ -185,6 +185,7 @@
       log = log.slice(0, 30);
       LS.set('snr.aiLog', log);
       LS.set('snr.aiStudy', study);
+      setTimeout(() => explainNew(true), 0);
       addFeed(() => t(`Siap belajar ${study.n} setup (${study.tradingDays} hari). Entry terbaik: ${mName(adopted)}. Candle 1 ikut arah: ${pct(study.c1w.g)} menjadi, lawan arah: ${pct(study.c1a.g)}.`, `Studied ${study.n} setups (${study.tradingDays} days). Best entry: ${mName(adopted)}. Candle 1 with you: ${pct(study.c1w.g)} worked, against: ${pct(study.c1a.g)}.`), 'learn');
     } catch (e) {
       learnErr = (e && e.message) || String(e);
@@ -207,6 +208,89 @@
     return [pack(g, 'good'), pack(b, 'bad')].filter(Boolean);
   }
 
+  // ---------- similar past setups, grades ----------
+  function similar(f) {
+    const cand = study.items.filter((x) => x.f.side === f.side);
+    const dist = (x) => Math.abs(x.f.mom - f.mom) + Math.abs(x.f.wick - f.wick) * 2 + (x.f.zone !== f.zone) + 0.7 * (x.f.fresh !== f.fresh) + 0.7 * (x.f.sess !== f.sess) + 0.7 * (x.f.emaOk !== f.emaOk) + 0.3 * Math.abs(x.f.lvl - f.lvl);
+    return cand.map((x) => ({ x, d: dist(x) })).sort((a, b) => a.d - b.d).slice(0, Math.min(31, cand.length)).map((o) => o.x);
+  }
+  const gradeOf = (g) => (g >= 0.6 ? 'A' : g >= 0.45 ? 'B' : 'C');
+  const sigCache = new Map();
+  let sigCacheAt = 0;
+  // used by the chart: AI grade, candle-1 check and whether the AI would skip this signal
+  function signalInfo(s) {
+    if (!study || !A.res || study.tf !== A.S.tf || study.mode !== A.S.mode) return null;
+    if (sigCacheAt !== study.at) { sigCache.clear(); sigCacheAt = study.at; }
+    const B = A.view, key = s.t + ':' + s.side;
+    if (!B[s.i] || B[s.i].t !== s.t) return null;
+    let v = sigCache.get(key);
+    if (!v) {
+      const near = similar(features(B, A.res.atr, s));
+      const g = near.length ? near.filter((x) => x.good).length / near.length : 0;
+      v = { grade: gradeOf(g), g, up: near.filter((x) => x.good).length, n: near.length };
+      sigCache.set(key, v);
+    }
+    const b1 = B[s.i + 1];
+    const c1 = b1 && b1.done !== false ? (b1.c - B[s.i].c) * s.side > 0 : null;
+    return { grade: v.grade, g: v.g, up: v.up, n: v.n, c1, skip: v.grade === 'C' || (study.adopted === 'confirm' && c1 === false) };
+  }
+
+  // ---------- why did this setup work or fail ----------
+  let explained = new Set(LS.get('snr.aiExplained', []));
+  function factors(f, c1) {
+    const st = study, out = [];
+    const find = (k, v) => (st.cond[k] || []).find((c) => c.v === v);
+    const momB = f.mom > 0.5 ? 'with' : f.mom < -0.5 ? 'against' : 'flat';
+    const add = (c, ms, en) => { if (c && c.n >= 10) out.push({ g: c.g, n: c.n, ms, en }); };
+    add(find('zone', f.zone), 'zone ' + f.zone, 'a ' + f.zone + ' zone');
+    add(find('fresh', f.fresh), f.fresh ? 'zone baru (belum diuji)' : 'zone dah diuji sebelum ini', f.fresh ? 'a fresh zone' : 'a zone tested before');
+    add(find('emaOk', f.emaOk), f.emaOk ? 'ikut arah EMA50' : 'lawan arah EMA50', f.emaOk ? 'with the EMA50 trend' : 'against the EMA50 trend');
+    add(find('mom', momB), { with: 'momentum ikut arah masa entry', flat: 'momentum mendatar masa entry', against: 'harga datang laju ke zone' }[momB], { with: 'momentum with you at entry', flat: 'flat momentum at entry', against: 'price rushing into the zone' }[momB]);
+    add(find('sess', f.sess), 'sesi ' + f.sess, 'the ' + f.sess + ' session');
+    if (c1 != null) { const c = c1 ? st.c1w : st.c1a; add({ g: c.g, n: c.n }, c1 ? 'candle 1 ikut arah' : 'candle 1 lawan arah', c1 ? 'candle 1 going your way' : 'candle 1 going against you'); }
+    return out;
+  }
+  function explainTrade(q) {
+    const B = A.view, res = A.res;
+    if (!B[q.i] || B[q.i].t !== q.t) return null;
+    const f = features(B, res.atr, q);
+    const b1 = B[q.i + 1], c1 = b1 ? (b1.c - B[q.i].c) * q.side > 0 : null;
+    const win = q.result.r > 0, fs = factors(f, c1), base = study.goodRate;
+    const pick = win ? fs.filter((x) => x.g > base + 0.03).sort((a, b) => b.g - a.g) : fs.filter((x) => x.g < base - 0.03).sort((a, b) => a.g - b.g);
+    const near = similar(f), up = near.filter((x) => x.good).length;
+    const sd = q.side === 1 ? 'BUY' : 'SELL', when = mytDate(q.t * 1000).split(' ')[1];
+    const R = (q.result.r >= 0 ? '+' : '') + q.result.r.toFixed(2) + 'R';
+    const list = (k) => pick.slice(0, 3).map((x) => `${x[k]} (${pct(x.g)} ${k === 'ms' ? 'menjadi' : 'worked'})`).join(k === 'ms' ? ', ' : ', ');
+    const ms = `${win ? '✅' : '❌'} ${sd} ${when} ${win ? 'menjadi' : 'gagal'} (${R}). ` + (pick.length
+      ? (win ? 'Sebab utama: ' : 'Sebab utama: ') + list('ms') + '. '
+      : (win ? 'Tiada kelebihan yang ketara; setup biasa yang menjadi. ' : 'Tiada tanda buruk yang jelas. Setup nampak OK tapi harga tetap lawan arah, ini sebahagian kekalahan biasa. ')) + `Setup serupa: ${up}/${near.length} menjadi (gred ${gradeOf(near.length ? up / near.length : 0)}).`;
+    const en = `${win ? '✅' : '❌'} ${sd} ${when} ${win ? 'worked' : 'failed'} (${R}). ` + (pick.length
+      ? 'Main reasons: ' + list('en') + '. '
+      : (win ? 'No clear edge; an ordinary setup that worked. ' : 'No clear warning sign. The setup looked fine but price went against it; this is a normal loss. ')) + `Similar setups: ${up}/${near.length} worked (grade ${gradeOf(near.length ? up / near.length : 0)}).`;
+    const i0 = Math.max(0, q.i - 30), end = Math.min(B.length, q.i + 25);
+    const lesson = { kind: win ? 'good' : 'bad', t: q.t, side: q.side, zone: q.zoneTf, si: q.i - i0, bars: B.slice(i0, end).map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c })), en: q.en, sl: q.sl, tp: q.tp1, zl: q.zoneLo, zh: q.zoneHi, R: q.result.r, why: { ms, en } };
+    return { ms, en, win, lesson, sd, R };
+  }
+  function explainNew(initial) {
+    const res = A.res; if (!res || !study || A.replay || study.tf !== A.S.tf || study.mode !== A.S.mode) return;
+    let list = res.closed.filter((q) => q.result && !explained.has(q.t + ':' + q.side + ':' + A.S.tf));
+    if (initial) list = list.slice(-3);
+    let added = 0;
+    for (const q of list) {
+      explained.add(q.t + ':' + q.side + ':' + A.S.tf);
+      const e = explainTrade(q); if (!e) continue;
+      feed.unshift({ at: Date.now(), ms: e.ms, en: e.en, kind: e.win ? 'win' : 'loss', lesson: e.lesson, ask: { ms: `Kenapa setup ${e.sd} ${mytDate(q.t * 1000)} ${e.win ? 'menjadi' : 'gagal'} (${e.R})?`, en: `Why did the ${e.sd} setup at ${mytDate(q.t * 1000)} ${e.win ? 'work' : 'fail'} (${e.R})?` } });
+      added++;
+    }
+    if (added) {
+      feed = feed.slice(0, 20); LS.set('snr.aiFeed', feed);
+      LS.set('snr.aiExplained', [...explained].slice(-300));
+      renderCard();
+      // keep learning from every new result
+      if (!initial && Date.now() - study.at > 30 * 60e3) setTimeout(() => learn(false), 2000);
+    }
+  }
+
   // ---------- live plan: most similar past setups ----------
   function liveSetup() {
     const res = A.res; if (!res || !study || !res.signals.length || study.tf !== A.S.tf || study.mode !== A.S.mode) return null;
@@ -215,9 +299,7 @@
     const age = closed.length - 1 - s.i;
     if (age > 8) return null;
     const f = features(closed, res.atr, s);
-    const cand = study.items.filter((x) => x.f.side === f.side);
-    const dist = (x) => Math.abs(x.f.mom - f.mom) + Math.abs(x.f.wick - f.wick) * 2 + (x.f.zone !== f.zone) + 0.7 * (x.f.fresh !== f.fresh) + 0.7 * (x.f.sess !== f.sess) + 0.7 * (x.f.emaOk !== f.emaOk) + 0.3 * Math.abs(x.f.lvl - f.lvl);
-    const near = cand.map((x) => ({ x, d: dist(x) })).sort((a, b) => a.d - b.d).slice(0, Math.min(31, cand.length)).map((o) => o.x);
+    const near = similar(f);
     if (!near.length) return null;
     const up = near.filter((x) => x.good).length;
     const a = res.atr[s.i], c = closed[s.i].c, side = s.side, m = study.adopted;
@@ -284,8 +366,9 @@
   // ---------- UI ----------
   const css = document.createElement('style');
   css.textContent = `
-  #aiDlg{width:min(560px,96vw);max-height:92vh}
-  #aiDlg .aiWrap{padding:14px 14px 18px}
+  #aiDlg,#askDlg{width:min(560px,96vw);max-height:92vh}
+  #aiDlg .aiWrap,#askDlg .aiWrap{padding:14px 14px 18px}
+  #askDlg h2{margin:0;font-size:19px;color:var(--gold,#E8B547)}
   #aiDlg h2{margin:0;font-size:19px;color:var(--gold,#E8B547)}
   .aiTop{display:flex;align-items:center;gap:8px;justify-content:space-between}
   .aiTabs{display:flex;gap:6px;margin:10px 0;overflow-x:auto}
@@ -302,7 +385,8 @@
   #aiCanvas{width:100%;display:block;border-radius:10px}
   .aiPlay{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
   .aiCap{min-height:66px;font-size:15px;font-weight:600;line-height:1.4;color:#ece6d8;margin-top:8px}
-  .aiStep{font-size:11px;color:#E8B547;font-weight:700;letter-spacing:.5px;margin-top:8px}`;
+  .aiStep{font-size:11px;color:#E8B547;font-weight:700;letter-spacing:.5px;margin-top:8px}
+  .aiLink{background:none;border:0;padding:2px 0;margin-right:8px;color:#E8B547;font-size:12px;font-weight:600;text-decoration:underline}`;
   document.head.appendChild(css);
 
   const dlg = document.createElement('dialog');
@@ -328,8 +412,9 @@
   const top = $('infoCard');
   if (top) top.parentNode.insertBefore(card, top);
 
-  function openLab(which) {
+  function openLab(which, lesson) {
     if (which) tab = which;
+    if (lesson) extraLesson = lesson;
     render();
     if (!dlg.open) dlg.showModal();
     if (!study || Date.now() - study.at > 3600e3 || study.tf !== A.S.tf || study.mode !== A.S.mode) learn(true);
@@ -349,13 +434,16 @@
     } else h += `<p class="aiNote">${t('Tekan untuk AI kaji setup anda.', 'Tap to let the AI study your setups.')}</p>`;
     if (study && !L) h += `<p class="aiNote" style="margin:2px 0 0">${t('Candle 1 ikut arah', 'Candle 1 with you')}: <b style="color:#4cc9b0">${pct(study.c1w.g)}</b> · ${t('lawan arah', 'against')}: <b style="color:#ff8a87">${pct(study.c1a.g)}</b> ${t('menjadi', 'worked')}</p>`;
     if (feed.length) {
-      const col = { buy: '#4cc9b0', sell: '#ff8a87', warn: '#ff8a87', ok: '#4cc9b0', learn: '#E8B547' };
+      const col = { buy: '#4cc9b0', sell: '#ff8a87', warn: '#ff8a87', ok: '#4cc9b0', learn: '#E8B547', win: '#4cc9b0', loss: '#ff8a87' };
       h += `<div style="margin-top:8px;border-top:1px solid rgba(232,181,71,.18);padding-top:6px"><div class="aiNote" style="margin:0 0 4px;color:#E8B547;font-weight:700">${t('UPDATE AI', 'AI UPDATES')}</div>` +
-        feed.slice(0, 4).map((e) => `<div style="display:flex;gap:6px;font-size:12.5px;line-height:1.35;margin:3px 0"><span style="color:var(--mute);flex:none">${mytDate(e.at).split(' ')[1]}</span><span style="color:${col[e.kind] || '#d6d0c2'}">${esc(lang === 'ms' ? e.ms : e.en)}</span></div>`).join('') + '</div>';
+        feed.slice(0, 5).map((e, k) => `<div style="display:flex;gap:6px;font-size:12.5px;line-height:1.35;margin:4px 0"><span style="color:var(--mute);flex:none">${mytDate(e.at).split(' ')[1]}</span><span><span style="color:${col[e.kind] || '#d6d0c2'}">${esc(lang === 'ms' ? e.ms : e.en)}</span>${e.lesson ? `<br><button type="button" class="aiLink" data-fl="${k}">${t('Lihat gambar', 'See picture')}</button>` : ''}${e.ask ? ` <button type="button" class="aiLink" data-fa="${k}">${t('Tanya AI kenapa', 'Ask AI why')}</button>` : ''}</span></div>`).join('') + '</div>';
     }
-    h += `<div style="display:flex;gap:6px;margin-top:8px"><button class="aiBtn pri" type="button" id="aiOpen">${t('Buka AI Lab', 'Open AI Lab')}</button><button class="aiBtn" type="button" id="aiOpenLesson">${t('Lesson', 'Lessons')}</button></div>`;
+    h += `<div style="display:flex;gap:6px;margin-top:8px"><button class="aiBtn pri" type="button" id="aiOpen">${t('Buka AI Lab', 'Open AI Lab')}</button><button class="aiBtn" type="button" id="aiOpenLesson">${t('Lesson', 'Lessons')}</button><button class="aiBtn" type="button" id="aiAskCard">${t('Tanya AI', 'Ask AI')}</button></div>`;
     card.innerHTML = h;
     $('aiOpen').onclick = () => openLab('learn');
+    card.querySelectorAll('[data-fl]').forEach((b) => (b.onclick = () => { const e = feed[+b.dataset.fl]; if (e && e.lesson) openLab('lesson', e.lesson); }));
+    card.querySelectorAll('[data-fa]').forEach((b) => (b.onclick = () => { const e = feed[+b.dataset.fa]; if (e && e.ask) openAsk(lang === 'ms' ? e.ask.ms : e.ask.en); }));
+    const ab = $('aiAskCard'); if (ab) ab.onclick = () => openAsk('');
     $('aiOpenLesson').onclick = () => openLab('lesson');
   }
 
@@ -436,11 +524,12 @@
   }
 
   // ---------- lessons (picture + video) ----------
-  let player = null;
+  let player = null, extraLesson = null;
+  const allLessons = () => (extraLesson ? [extraLesson] : []).concat(study.lessons || []);
   function lessonTab() {
-    const ls = study.lessons || [];
+    const ls = allLessons();
     if (!ls.length) return `<div class="aiCard"><p class="aiP">${t('Belum cukup setup untuk lesson.', 'Not enough setups for a lesson yet.')}</p></div>`;
-    return `<div class="aiCard"><div class="aiPlay" style="margin:0 0 8px">${ls.map((l, k) => `<button type="button" class="aiBtn${k === 0 ? ' pri' : ''}" data-l="${k}">${l.kind === 'good' ? t('Setup menjadi', 'Good setup') : t('Setup gagal', 'Failed setup')}</button>`).join('')}</div>
+    return `<div class="aiCard"><div class="aiPlay" style="margin:0 0 8px">${ls.map((l, k) => `<button type="button" class="aiBtn${k === 0 ? ' pri' : ''}" data-l="${k}">${l.why ? t('Setup ini', 'This setup') : l.kind === 'good' ? t('Setup menjadi', 'Good setup') : t('Setup gagal', 'Failed setup')}</button>`).join('')}</div>
       <div id="aiLTitle" class="aiNote" style="margin:0 0 6px"></div>
       <canvas id="aiCanvas" role="img" aria-label="Lesson chart"></canvas>
       <div class="aiStep" id="aiStep"></div><div class="aiCap" id="aiCap"></div>
@@ -448,6 +537,14 @@
       <p class="aiNote">${t('Tekan ◀ ▶| untuk lihat gambar langkah demi langkah, atau Main video.', 'Use ◀ ▶| to go step by step as pictures, or Play video.')}</p></div>`;
   }
   function lessonSteps(l) {
+    if (l.why) {
+      const buy = l.side === 1;
+      return [
+        { from: 8, to: l.si + 1, cap: t(`Signal ${buy ? 'BUY' : 'SELL'} di zone ${l.zone}.`, `${buy ? 'BUY' : 'SELL'} signal at the ${l.zone} zone.`), marks: ['sig'] },
+        { to: Math.min(l.bars.length, l.si + 2), hold: 3, cap: t('Tengok candle pertama selepas signal.', 'Watch the first candle after the signal.'), marks: ['sig', l.kind === 'good' ? 'c1ok' : 'c1bad'] },
+        { to: l.bars.length, cap: t(l.why.ms, l.why.en), marks: ['sig', l.kind === 'good' ? 'c1ok' : 'c1bad'], end: 5 },
+      ];
+    }
     const buy = l.side === 1, sd = buy ? 'BUY' : 'SELL';
     const zw = buy ? 'support' : 'resistance';
     const S = [];
@@ -465,7 +562,7 @@
   }
   function stopPlayer() { if (player && player.timer) { clearTimeout(player.timer); player.timer = null; } }
   function initPlayer() {
-    const ls = study.lessons || []; if (!ls.length) return;
+    const ls = allLessons(); if (!ls.length) return;
     const cv = $('aiCanvas');
     player = { k: 0, l: ls[0], steps: lessonSteps(ls[0]), step: 0, n: 0, spd: 1, timer: null, cv };
     document.querySelectorAll('#aiBody [data-l]').forEach((b) => (b.onclick = () => {
@@ -541,6 +638,131 @@
     x.lineWidth = 1;
   }
 
+
+  // ---------- Ask AI: chat about the chart (Claude, with the user's own API key) ----------
+  const MODEL = 'claude-opus-5-5';
+  const SYSTEM = `You are the AI coach inside a personal XAUUSD (gold) chart app for one trader. The app runs the trader's own indicator "SnR Gold v10.1": support/resistance zones from H1 and M15 swings, a signal when a rejection candle (long wick, strong close) touches a zone, EMA50 for direction, a trading session filter, and a risk level LOW/MED/HIGH. The app's own AI study replays about two months of candles, measures how price moved after every past signal, grades new signals A/B/C from the most similar past setups, and checks candle 1 after the signal.
+
+Each user message comes with a JSON block of the app's current state (price, timeframe, nearest zones, recent signals with AI grades and results, the study summary, recent AI updates) and often a picture of the chart. Use them. Refer to concrete things you can see: zones, candles, signals, prices.
+
+How to answer:
+- Reply in the language the trader writes in (usually Malay). Plain, friendly words, short paragraphs, no jargon without a short explanation.
+- When asked why a setup worked or failed, name the two or three things that mattered most (zone, candle 1, momentum, session, EMA50, news risk) and what to watch next time.
+- Be honest about uncertainty. You cannot see the future or news. Never promise profit or tell the trader to raise risk. This is for learning on a demo account.
+- If the picture or data is not enough to answer, say what is missing.`;
+  let chat = [];
+  let pend = [];
+  let sending = false;
+  const askDlg = document.createElement('dialog');
+  askDlg.id = 'askDlg';
+  askDlg.innerHTML = `<div class="aiWrap"><div class="aiTop"><h2>Ask AI</h2><div style="display:flex;gap:6px"><button class="aiBtn" id="askKeyB" type="button" aria-label="API key">🔑</button><button class="aiBtn" id="askClose" type="button" aria-label="Close">✕</button></div></div>
+    <div id="askKey" hidden class="aiCard" style="margin-top:10px"></div>
+    <div id="askLog" style="margin-top:10px;max-height:52vh;overflow-y:auto"></div>
+    <div id="askPend" class="aiPlay" style="margin-top:6px"></div>
+    <label class="aiNote" style="display:flex;gap:6px;align-items:center;margin:6px 0 0"><input type="checkbox" id="askSnap" checked> <span id="askSnapL"></span></label>
+    <div class="aiPlay" style="margin-top:6px;flex-wrap:nowrap">
+      <label class="aiBtn" style="display:grid;place-items:center" aria-label="Camera">📷<input id="askCam" type="file" accept="image/*" capture="environment" hidden></label>
+      <label class="aiBtn" style="display:grid;place-items:center" aria-label="Upload picture">📎<input id="askFile" type="file" accept="image/*" multiple hidden></label>
+      <textarea id="askIn" rows="2" style="flex:1;min-width:0;background:#0d0c0a;color:var(--ink);border:1px solid rgba(232,181,71,.3);border-radius:10px;padding:8px;font:14px system-ui;resize:none"></textarea>
+      <button class="aiBtn pri" id="askSend" type="button"></button>
+    </div><p class="aiNote" id="askFoot"></p></div>`;
+  document.body.appendChild(askDlg);
+  const keyGet = () => LS.get('snr.claudeKey', '');
+  function askRenderKey() {
+    const k = keyGet();
+    $('askKey').innerHTML = `<p class="aiP" style="margin:0 0 6px">${t('API key Anthropic anda (disimpan dalam peranti ini sahaja). Dapatkan di platform.claude.com → API keys. Setiap soalan dengan gambar kira-kira RM0.20.', 'Your Anthropic API key (kept on this device only). Get one at platform.claude.com → API keys. Each question with a picture costs about USD 0.05.')}</p>
+      <input id="askKeyIn" type="password" autocomplete="off" placeholder="sk-ant-..." value="${k ? '••••••••' : ''}" style="width:100%;box-sizing:border-box;background:#0d0c0a;color:var(--ink);border:1px solid rgba(232,181,71,.3);border-radius:8px;padding:8px">
+      <div class="aiPlay"><button class="aiBtn pri" type="button" id="askKeySave">${t('Simpan', 'Save')}</button><button class="aiBtn" type="button" id="askKeyDel">${t('Padam key', 'Remove key')}</button></div>`;
+    $('askKeySave').onclick = () => { const v = $('askKeyIn').value.trim(); if (v && !v.startsWith('••')) LS.set('snr.claudeKey', v); $('askKey').hidden = true; askRender(); };
+    $('askKeyDel').onclick = () => { localStorage.removeItem('snr.claudeKey'); askRenderKey(); askRender(); };
+  }
+  function askRender() {
+    $('askSnapL').textContent = t('Hantar gambar chart semasa sekali', 'Send a picture of the current chart too');
+    $('askSend').textContent = sending ? '…' : t('Hantar', 'Send');
+    $('askIn').placeholder = t('Tanya tentang chart…', 'Ask about the chart…');
+    $('askFoot').textContent = keyGet() ? t('Guna Claude Opus 5.5. Untuk belajar sahaja, bukan nasihat kewangan.', 'Uses Claude Opus 5.5. For learning only, not financial advice.') : t('Tekan 🔑 untuk masukkan API key Anthropic dulu.', 'Tap 🔑 to enter your Anthropic API key first.');
+    const log = $('askLog');
+    log.innerHTML = chat.length ? chat.map((m) => `<div class="aiCard" style="${m.role === 'user' ? 'background:#3a2f17;margin-left:30px' : 'margin-right:16px'}">${m.role === 'assistant' ? '<b style="color:#E8B547">AI</b><br>' : ''}${(m.imgs || []).map((u) => `<img src="${u}" alt="" style="max-width:140px;border-radius:6px;display:block;margin-bottom:6px">`).join('')}<div class="aiP" style="white-space:pre-wrap;margin:0">${esc(m.text)}</div></div>`).join('')
+      : `<p class="aiNote">${t('Contoh: "Kenapa setup SELL tadi gagal?", "Zone mana paling kuat sekarang?", atau upload screenshot TradingView awak.', 'Try: "Why did the last SELL fail?", "Which zone is strongest now?", or upload a TradingView screenshot.')}</p>`;
+    log.scrollTop = log.scrollHeight;
+    $('askPend').innerHTML = pend.map((u, k) => `<span style="position:relative"><img src="${u}" alt="" style="height:54px;border-radius:6px"><button type="button" data-pr="${k}" aria-label="Remove" style="position:absolute;top:-6px;right:-6px;border-radius:50%;border:0;width:20px;height:20px">✕</button></span>`).join('');
+    $('askPend').querySelectorAll('[data-pr]').forEach((b) => (b.onclick = () => { pend.splice(+b.dataset.pr, 1); askRender(); }));
+  }
+  function openAsk(prefill) {
+    askRender();
+    if (prefill) $('askIn').value = prefill;
+    if (!askDlg.open) askDlg.showModal();
+    if (!keyGet()) { askRenderKey(); $('askKey').hidden = false; }
+  }
+  $('askClose').onclick = () => askDlg.close();
+  $('askKeyB').onclick = () => { askRenderKey(); $('askKey').hidden = !$('askKey').hidden; };
+  function readImg(file) {
+    return new Promise((ok, bad) => {
+      const r = new FileReader();
+      r.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, 1400 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', 0.85)); }; im.onerror = bad; im.src = r.result; };
+      r.onerror = bad; r.readAsDataURL(file);
+    });
+  }
+  async function addFiles(e) { for (const f of e.target.files) { try { pend.push(await readImg(f)); } catch (err) {} } e.target.value = ''; askRender(); }
+  $('askCam').onchange = addFiles; $('askFile').onchange = addFiles;
+  function context() {
+    const res = A.res, B = A.view, last = B[B.length - 1];
+    const sigs = res ? res.signals.slice(-6).map((s) => { const ai = signalInfo(s); const q = res.closed.find((x) => x.t === s.t && x.side === s.side); return { time_myt: mytDate(s.t * 1000), side: s.side === 1 ? 'BUY' : 'SELL', risk: s.risk, zone: s.zoneTf, fresh_zone: s.fresh, entry: +s.en.toFixed(2), sl: +s.sl.toFixed(2), tp1: +s.tp1.toFixed(2), ai_grade: ai && ai.grade, candle1_ok: ai && ai.c1, ai_skip: ai && ai.skip, result_R: q ? +q.result.r.toFixed(2) : null }; }) : [];
+    const lc = last ? last.c : 0;
+    const zones = res ? res.zones.slice().sort((a, b) => Math.abs((a.lo + a.hi) / 2 - lc) - Math.abs((b.lo + b.hi) / 2 - lc)).slice(0, 4).map((z) => ({ type: z.side === 1 ? 'support' : 'resistance', tf: z.tf, low: +z.lo.toFixed(2), high: +z.hi.toFixed(2), risk: z.risk })) : [];
+    const st = study ? { setups_studied: study.n, trading_days: study.tradingDays, worked_rate: +study.goodRate.toFixed(2), candle1_with_you_worked: +study.c1w.g.toFixed(2), candle1_against_worked: +study.c1a.g.toFixed(2), best_entry: mName(study.adopted), conditions: study.cond } : null;
+    return { now_myt: mytDate(Date.now()), symbol: A.S.src === 'binance' && !A.demo ? 'PAXGUSDT (tracks gold, a few USD off broker XAUUSD)' : 'XAUUSD', price: lc, timeframe: A.S.tf, mode: A.S.mode, chart_info: res && res.info, nearest_zones: zones, recent_signals: sigs, ai_study: st, recent_ai_updates: feed.slice(0, 5).map((e) => e.en) };
+  }
+  let SDK = null;
+  async function send() {
+    const q = $('askIn').value.trim();
+    if (sending || (!q && !pend.length)) return;
+    const key = keyGet();
+    if (!key) { askRenderKey(); $('askKey').hidden = false; return; }
+    const imgs = pend.slice(); pend = [];
+    if ($('askSnap').checked) { const snap = A.snapshot(); if (snap) imgs.unshift(snap); }
+    chat.push({ role: 'user', text: q || t('(gambar)', '(picture)'), imgs });
+    const ans = { role: 'assistant', text: '…' };
+    chat.push(ans); $('askIn').value = ''; sending = true; askRender();
+    try {
+      if (!SDK) SDK = (await import('./anthropic-sdk.js?v=28')).default;
+      const client = new SDK({ apiKey: key, dangerouslyAllowBrowser: true });
+      // earlier turns go as text only; pictures only on the newest question
+      const msgs = chat.slice(0, -2).map((m) => ({ role: m.role, content: m.text }));
+      const content = imgs.map((u) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: u.split(',')[1] } }));
+      content.push({ type: 'text', text: (q || t('Terangkan gambar ini.', 'Explain this picture.')) + '\n\nApp state (JSON):\n' + JSON.stringify(context()) });
+      msgs.push({ role: 'user', content });
+      const stream = client.beta.messages.stream({
+        model: MODEL, max_tokens: 16000, system: SYSTEM, messages: msgs,
+        output_config: { effort: 'medium' },
+        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      });
+      ans.text = '';
+      stream.on('text', (d) => { ans.text += d; askRender(); });
+      const msg = await stream.finalMessage();
+      if (msg.stop_reason === 'refusal') ans.text = (ans.text ? ans.text + '\n\n' : '') + t('(AI tak dapat jawab soalan ini.)', '(The AI could not answer this question.)');
+      else if (msg.stop_reason === 'max_tokens') ans.text += '…';
+      if (!ans.text) ans.text = t('(Tiada jawapan.)', '(No answer.)');
+    } catch (e) {
+      const st = e && e.status;
+      ans.text = SDK && e instanceof SDK.AuthenticationError || st === 401 ? t('API key tak sah. Tekan 🔑 dan masukkan semula.', 'The API key is not valid. Tap 🔑 and enter it again.')
+        : SDK && e instanceof SDK.RateLimitError || st === 429 ? t('Terlalu banyak soalan sekejap. Cuba lagi selepas seminit.', 'Too many questions at once. Try again in a minute.')
+        : st === 400 && /credit/i.test(e.message || '') ? t('Kredit API habis. Tambah kredit di platform.claude.com.', 'API credit is used up. Add credit at platform.claude.com.')
+        : SDK && e instanceof SDK.APIConnectionError ? t('Tak dapat sambung ke AI. Semak internet.', 'Cannot reach the AI. Check the internet connection.')
+        : t('Ralat: ', 'Error: ') + ((e && e.message) || e);
+    } finally { sending = false; askRender(); }
+  }
+  $('askSend').onclick = send;
+  $('askIn').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+  const tb2 = $('aiBtn');
+  if (tb2) {
+    const btn = document.createElement('button');
+    btn.className = 'tool'; btn.id = 'askBtn'; btn.setAttribute('aria-label', 'Ask AI');
+    btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h8M8 13h5"/></svg><span class="lbl">Ask AI</span>';
+    tb2.parentNode.insertBefore(btn, tb2.nextSibling);
+    btn.onclick = () => openAsk('');
+  }
+
   // ---------- hooks from app.js ----------
   let lastSigKey = '';
   window.AI = {
@@ -549,6 +771,7 @@
       if (dlg.open && tab === 'plan') render();
       if (initial && study && (study.tf !== A.S.tf || study.mode !== A.S.mode)) setTimeout(() => learn(false), 1500);
       const res = A.res; if (!res || !study || initial || A.replay) { if (res && res.signals.length) { const s = res.signals[res.signals.length - 1]; lastSigKey = s.t + ':' + s.side; } return; }
+      explainNew(false);
       const L = liveSetup(); if (!L) return;
       const key = L.s.t + ':' + L.s.side;
       if (key !== lastSigKey && L.age === 0) {
@@ -566,7 +789,7 @@
         notify('AI: ' + msg(), 'ai-c1-' + key); addFeed(msg, 'warn');
       }
     },
-    learn, open: openLab,
+    learn, open: openLab, signalInfo,
   };
   renderCard();
   // learn on start (if the last study is old) and every 6 hours while the app is open

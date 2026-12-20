@@ -13,6 +13,7 @@ const store = {
 };
 let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0, sideW: 0, bg: 'tv', tables: false, src: 'oanda', tlNum: 3, tlExt: 30, tlLook: 300, shZones: true, shSR: true, shTL: true, shLines: true }, store.get('snr.settings', {}));
 let token = store.get('snr.token', '');
+let cap = store.get('snr.cap', { id: '', key: '', pw: '' });
 let demo = false;
 const save = () => store.set('snr.settings', S);
 if (!S.v22) { S.tables = false; S.v22 = 1; save(); } // info box moved to the side panel
@@ -349,7 +350,8 @@ function applyTheme() {
   $('chartArea').style.background = t.bg;
   chart.applyOptions({ layout: { textColor: t.text }, rightPriceScale: { borderColor: t.border }, timeScale: { borderColor: t.border } });
   $('lgSym').textContent = S.src === 'binance' && !demo ? 'PAX Gold / TetherUS' : 'Gold Spot / U.S. Dollar';
-  $('lgSrc').textContent = S.src === 'binance' && !demo ? 'BINANCE' : 'OANDA';
+  if (S.src === 'capital' && !demo) $('lgSym').textContent = 'Gold';
+  $('lgSrc').textContent = demo ? 'OANDA' : S.src === 'binance' ? 'BINANCE' : S.src === 'capital' ? 'CAPITALCOM' : 'OANDA';
   { const bn = S.src === 'binance' && !demo, sy = document.querySelector('.sym'); sy.querySelector('span').textContent = bn ? 'PAX Gold / TetherUS' : 'Gold / US Dollar'; sy.querySelector('b').textContent = bn ? 'PAXGUSDT' : 'XAUUSD'; }
   $('lgTf').textContent = S.tf.replace('M', '').replace('H1', '60').replace('H4', '240');
   draw();
@@ -765,6 +767,52 @@ async function oanda(tf, count) {
   return j.candles.map((c) => ({ t: Math.floor(parseFloat(c.time)), o: +c.mid.o, h: +c.mid.h, l: +c.mid.l, c: +c.mid.c, done: c.complete }));
 }
 
+// Capital.com (CFD broker): REST prices for GOLD, session tokens from POST /session
+const CAP_HOSTS = { practice: 'https://demo-api-capital.backend-capital.com', live: 'https://api-capital.backend-capital.com' };
+const CAP_RES = { M1: 'MINUTE', M5: 'MINUTE_5', M15: 'MINUTE_15', H1: 'HOUR', H4: 'HOUR_4' };
+let capSess = null, capEpic = 'GOLD', capLogin = null;
+async function capLoginNow() {
+  if (!cap.key || !cap.id || !cap.pw) { const e = new Error('Enter your Capital.com email, API key and API key password in Settings.'); e.status = 401; throw e; }
+  const r = await fetch(CAP_HOSTS[S.env] + '/api/v1/session', { method: 'POST', headers: { 'X-CAP-API-KEY': cap.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ identifier: cap.id, password: cap.pw, encryptedPassword: false }) });
+  if (!r.ok) {
+    let why = ''; try { why = (await r.json()).errorCode || ''; } catch (e) {}
+    const e = new Error('Capital.com login failed (' + (why || r.status) + '). Check the email, API key, its password, and Demo/Live.'); e.status = r.status; throw e;
+  }
+  capSess = { cst: r.headers.get('CST'), sec: r.headers.get('X-SECURITY-TOKEN') };
+  if (!capSess.cst) throw new Error('Capital.com did not return a session token.');
+}
+async function capGet(path) {
+  for (let tries = 0; tries < 2; tries++) {
+    if (!capSess) { capLogin = capLogin || capLoginNow().finally(() => { capLogin = null; }); await capLogin; }
+    const r = await fetch(CAP_HOSTS[S.env] + path, { headers: { CST: capSess.cst, 'X-SECURITY-TOKEN': capSess.sec }, cache: 'no-store' });
+    if (r.status === 401 || r.status === 403) { capSess = null; continue; }
+    if (!r.ok) { let why = ''; try { why = (await r.json()).errorCode || ''; } catch (e) {} const e = new Error('Capital.com ' + r.status + ' ' + why); e.status = r.status; throw e; }
+    return r.json();
+  }
+  const e = new Error('Capital.com session expired and login failed.'); e.status = 401; throw e;
+}
+const capTime = (s) => Math.floor(Date.parse(s + (s.endsWith('Z') ? '' : 'Z')) / 1000);
+const capIso = (t) => new Date(t * 1000).toISOString().slice(0, 19);
+async function capital(tf, count) {
+  const sec = SnR.TF_SEC[tf], now = Date.now() / 1000; let out = [], to = null;
+  while (out.length < count) {
+    const n = Math.min(1000, count - out.length);
+    let j;
+    try { j = await capGet('/api/v1/prices/' + capEpic + '?resolution=' + CAP_RES[tf] + '&max=' + n + (to ? '&to=' + capIso(to) : '')); }
+    catch (e) { if (e.status === 404 && capEpic === 'GOLD') { capEpic = 'GOLD'; } throw e; }
+    const rows = (j.prices || []).map((p) => {
+      const m = (x) => (x.bid != null && x.ask != null ? (x.bid + x.ask) / 2 : x.bid ?? x.ask);
+      const t = capTime(p.snapshotTimeUTC || p.snapshotTime);
+      return { t, o: m(p.openPrice), h: m(p.highPrice), l: m(p.lowPrice), c: m(p.closePrice), done: t + sec <= now };
+    }).filter((b) => !out.length || b.t < out[0].t);
+    if (!rows.length) break;
+    out = rows.concat(out);
+    if (rows.length < n) break;
+    to = rows[0].t - 1;
+  }
+  return out;
+}
+
 // Binance PAXG/USDT (tokenised gold): public market data, no sign-up or token
 const BN_HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
 const BN_IV = { M1: '1m', M5: '5m', M15: '15m', H1: '1h', H4: '4h' };
@@ -793,8 +841,8 @@ async function binance(tf, count) {
   }
   return out;
 }
-const srcName = () => (demo ? 'sample data' : S.src === 'binance' ? 'Binance PAXG' : 'OANDA ' + (S.env === 'live' ? 'live' : 'demo'));
-const connected = () => demo || S.src === 'binance' || !!token;
+const srcName = () => (demo ? 'sample data' : S.src === 'binance' ? 'Binance PAXG' : S.src === 'capital' ? 'Capital.com ' + (S.env === 'live' ? 'live' : 'demo') : 'OANDA ' + (S.env === 'live' ? 'live' : 'demo'));
+const connected = () => demo || S.src === 'binance' || (S.src === 'capital' ? !!(cap.key && cap.id && cap.pw) : !!token);
 
 // demo: random walk built once per session, then ticks
 let demoBase = null;
@@ -818,7 +866,7 @@ function demoTick() {
   if (now - L.t >= 60) demoBase.push({ t: L.t + 60, o: L.c, h: Math.max(L.c, c), l: Math.min(L.c, c), c });
   else { L.c = c; L.h = Math.max(L.h, c); L.l = Math.min(L.l, c); }
 }
-const get = (tf, n) => (demo ? Promise.resolve(demoBars(tf, n)) : S.src === 'binance' ? binance(tf, n) : oanda(tf, n));
+const get = (tf, n) => (demo ? Promise.resolve(demoBars(tf, n)) : S.src === 'binance' ? binance(tf, n) : S.src === 'capital' ? capital(tf, n) : oanda(tf, n));
 
 function htfNeeded() {
   const z = SnR.zoneTfs(S.tf, { mode: S.mode, useB: true });
@@ -850,11 +898,11 @@ async function loadAll() {
     chart.timeScale().scrollToRealTime();
     status('Live · ' + srcName(), demo ? '#f5b041' : '#4cc9b0');
     errCount = 0;
-    pollTimer = setInterval(poll, demo ? 1500 : S.src === 'binance' ? 2000 : 4000);
+    pollTimer = setInterval(poll, demo ? 1500 : S.src === 'binance' ? 2000 : S.src === 'capital' ? 3000 : 4000);
     htfTimer = setInterval(pollHtf, 60000);
   } catch (e) {
     status('Error', '#ef5350');
-    msg(S.src === 'binance' && !demo ? 'Cannot reach Binance (' + e.message + '). Check the internet connection, or switch Price source in Settings.' : e.status ? e.message : 'Cannot connect to OANDA (' + e.message + '). If this keeps happening, the browser may be blocking direct connections; set a Proxy in Settings.');
+    msg(S.src === 'capital' && !demo ? (e.status ? e.message : 'Cannot reach Capital.com (' + e.message + ').') : S.src === 'binance' && !demo ? 'Cannot reach Binance (' + e.message + '). Check the internet connection, or switch Price source in Settings.' : e.status ? e.message : 'Cannot connect to OANDA (' + e.message + '). If this keeps happening, the browser may be blocking direct connections; set a Proxy in Settings.');
   } finally { busy = false; }
 }
 function clearTimers() { clearInterval(pollTimer); clearInterval(htfTimer); }
@@ -1089,21 +1137,29 @@ $('indDefaults').addEventListener('click', () => {
 $('indOpen').addEventListener('click', openInd);
 $('indBtn').addEventListener('click', openInd);
 function openSettings() {
-  $('sToken').value = token; $('sEnv').value = S.env; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sSrc').value = S.src;
+  $('sToken').value = token; $('sEnv').value = S.env; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sSrc').value = S.src; $('cId').value = cap.id; $('cKey').value = cap.key; $('cPw').value = cap.pw; showSrc();
   if (!$('setDlg').open) $('setDlg').showModal();
 }
 function readSettings() {
   token = $('sToken').value.trim(); store.set('snr.token', token);
+  cap = { id: $('cId').value.trim(), key: $('cKey').value.trim(), pw: $('cPw').value }; store.set('snr.cap', cap); capSess = null;
   Object.assign(S, { env: $('sEnv').value, proxy: $('sProxy').value.trim(), bg: $('sBg').value, src: $('sSrc').value });
   save(); applyTheme();
 }
 $('openSet').addEventListener('click', openSettings);
-$('setForm').addEventListener('submit', (e) => { e.preventDefault(); readSettings(); $('setDlg').close(); demo = S.src === 'oanda' && !token; loadAll(); });
+function showSrc() {
+  const v = $('sSrc').value;
+  document.querySelectorAll('.srcC').forEach((el) => (el.style.display = v === 'capital' ? 'flex' : 'none'));
+  document.querySelectorAll('.srcO').forEach((el) => (el.style.display = v === 'oanda' ? '' : 'none'));
+  document.querySelectorAll('.srcB').forEach((el) => (el.style.display = v === 'binance' ? '' : 'none'));
+}
+$('sSrc').addEventListener('change', showSrc);
+$('setForm').addEventListener('submit', (e) => { e.preventDefault(); readSettings(); $('setDlg').close(); demo = !connected(); loadAll(); });
 $('demoBtn').addEventListener('click', () => { readSettings(); $('setDlg').close(); demo = true; loadAll(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && connected() && res) poll(); });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 markTf();
 sizeCanvas();
-if (location.hash === '#binance') { S.src = 'binance'; save(); history.replaceState(null, '', location.pathname); loadAll(); } else if (location.hash === '#demo') { demo = true; loadAll(); } else if (S.src === 'binance' || token) loadAll(); else openSettings();
+if (location.hash === '#binance') { S.src = 'binance'; save(); history.replaceState(null, '', location.pathname); loadAll(); } else if (location.hash === '#demo') { demo = true; loadAll(); } else if (connected()) loadAll(); else openSettings();
 }

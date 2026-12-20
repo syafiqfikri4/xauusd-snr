@@ -176,7 +176,7 @@ dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(
 <main>
   <div id="chartWrap">
    <div id="chartArea">
-    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <button id="indOpen" aria-label="Indicator settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">app v23</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
+    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <button id="indOpen" aria-label="Indicator settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">app v24</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
     <canvas id="gridCv"></canvas>
     <div id="chart"></div>
     <button id="fsBtn" aria-label="Full screen chart"></button>
@@ -241,15 +241,21 @@ dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(
 <dialog id="setDlg">
   <form class="dlg" id="setForm" method="dialog">
     <h2>Settings</h2>
-    <p class="hint">Your OANDA token is stored on this device only and is sent only to OANDA.</p>
-    <label>Price source<select id="sSrc"><option value="oanda">OANDA XAU/USD (needs token)</option><option value="binance">Binance PAXG/USDT (no token, gold token)</option></select></label>
-    <p class="hint">Binance PAXG is a gold token. It moves with gold but can differ from your broker by a few dollars, and it also trades on weekends.</p>
-    <label>OANDA API token<input id="sToken" type="password" autocomplete="off" placeholder="Paste your token here"></label>
+    <p class="hint">Keys and tokens are stored on this device only and are sent only to the price provider.</p>
+    <label>Price source<select id="sSrc"><option value="capital">Capital.com GOLD (needs API key)</option><option value="oanda">OANDA XAU/USD (needs token)</option><option value="binance">Binance PAXG/USDT (no token, gold token)</option></select></label>
+    <p class="hint srcB">Binance PAXG is a gold token. It moves with gold but can differ from your broker by a few dollars, and it also trades on weekends.</p>
+    <div class="srcC" style="display:flex;flex-direction:column;gap:12px">
+      <p class="hint">Capital.com: turn on 2FA, then Settings → API integrations → Generate new key. Use the key and the custom password you set there.</p>
+      <label>Capital.com login email<input id="cId" type="email" autocomplete="off" autocapitalize="off" placeholder="you@email.com"></label>
+      <label>API key<input id="cKey" type="password" autocomplete="off" placeholder="Paste your API key"></label>
+      <label>API key password (the custom password)<input id="cPw" type="password" autocomplete="off"></label>
+    </div>
+    <label class="srcO">OANDA API token<input id="sToken" type="password" autocomplete="off" placeholder="Paste your token here"></label>
     <div class="grid2">
       <label>Account<select id="sEnv"><option value="practice">Demo (practice)</option><option value="live">Live</option></select></label>
       <label>Chart background<select id="sBg"><option value="tv">TradingView (dark blue)</option><option value="black">Black</option></select></label>
     </div>
-    <label>Proxy (leave empty if not needed)<input id="sProxy" type="url" placeholder="https://nama.workers.dev"></label>
+    <label class="srcO">Proxy (leave empty if not needed)<input id="sProxy" type="url" placeholder="https://nama.workers.dev"></label>
     <div class="btns">
       <button type="button" class="btn" id="demoBtn">Try sample data</button>
       <button type="submit" class="btn pri" id="saveBtn">Save &amp; connect</button>
@@ -291,8 +297,8 @@ dialog{background:linear-gradient(170deg,#1a160e,#0a0908 50%);border-color:rgba(
   </form>
 </dialog>
 
-<script src="lightweight-charts.standalone.production.js?v=23"></script>
-<script src="engine.js?v=23"></script>
-<script src="app.js?v=23"></script>
+<script src="lightweight-charts.standalone.production.js?v=24"></script>
+<script src="engine.js?v=24"></script>
+<script src="app.js?v=24"></script>
 </body>
 </html>

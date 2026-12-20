@@ -932,7 +932,7 @@ async function capital(tf, count) {
 
 // Binance PAXG/USDT (tokenised gold): public market data, no sign-up or token
 const BN_HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
-const BN_IV = { M1: '1m', M5: '5m', M15: '15m', H1: '1h', H4: '4h' };
+const BN_IV = { M1: '1m', M5: '5m', M15: '15m', H1: '1h', H4: '4h', D: '1d' };
 let bnHost = 0;
 async function bnFetch(q) {
   let err;

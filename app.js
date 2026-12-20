@@ -14,6 +14,7 @@ const store = {
 let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0, sideW: 0, bg: 'tv', tables: false, src: 'oanda', tlNum: 3, tlExt: 30, tlLook: 300, shZones: true, shSR: true, shTL: true, shLines: true }, store.get('snr.settings', {}));
 let token = store.get('snr.token', '');
 let cap = store.get('snr.cap', { id: '', key: '', pw: '' });
+let ct = store.get('snr.ct', { cid: '', sec: '', tok: '' });
 let demo = false;
 const save = () => store.set('snr.settings', S);
 if (!S.v22) { S.tables = false; S.v22 = 1; save(); } // info box moved to the side panel
@@ -351,7 +352,7 @@ function applyTheme() {
   chart.applyOptions({ layout: { textColor: t.text }, rightPriceScale: { borderColor: t.border }, timeScale: { borderColor: t.border } });
   $('lgSym').textContent = S.src === 'binance' && !demo ? 'PAX Gold / TetherUS' : 'Gold Spot / U.S. Dollar';
   if (S.src === 'capital' && !demo) $('lgSym').textContent = 'Gold';
-  $('lgSrc').textContent = demo ? 'OANDA' : S.src === 'binance' ? 'BINANCE' : S.src === 'capital' ? 'CAPITALCOM' : 'OANDA';
+  $('lgSrc').textContent = demo ? 'OANDA' : S.src === 'ctrader' ? 'CTRADER' : S.src === 'binance' ? 'BINANCE' : S.src === 'capital' ? 'CAPITALCOM' : 'OANDA';
   { const bn = S.src === 'binance' && !demo, sy = document.querySelector('.sym'); sy.querySelector('span').textContent = bn ? 'PAX Gold / TetherUS' : 'Gold / US Dollar'; sy.querySelector('b').textContent = bn ? 'PAXGUSDT' : 'XAUUSD'; }
   $('lgTf').textContent = S.tf.replace('M', '').replace('H1', '60').replace('H4', '240');
   draw();
@@ -767,6 +768,84 @@ async function oanda(tf, count) {
   return j.candles.map((c) => ({ t: Math.floor(parseFloat(c.time)), o: +c.mid.o, h: +c.mid.h, l: +c.mid.l, c: +c.mid.c, done: c.complete }));
 }
 
+// cTrader Open API (JSON over WebSocket, port 5036). Prices come in 1/100000 units; bars are bid prices.
+const CT = {
+  ws: null, ready: null, seq: 0, pend: new Map(), acc: 0, sym: 0, ticks: [], hb: null,
+  host() { return store.get('snr.ctHost', '') || (S.env === 'live' ? 'wss://live.ctraderapi.com:5036' : 'wss://demo.ctraderapi.com:5036'); },
+  send(pt, payload) {
+    return new Promise((res, rej) => {
+      const id = 'm' + (++this.seq);
+      const t = setTimeout(() => { this.pend.delete(id); rej(new Error('cTrader timeout')); }, 20000);
+      this.pend.set(id, { res, rej, t });
+      this.ws.send(JSON.stringify({ clientMsgId: id, payloadType: pt, payload }));
+    });
+  },
+  close() { try { this.ws && this.ws.close(); } catch (e) {} this.ws = null; this.ready = null; clearInterval(this.hb); },
+  connect() {
+    if (this.ready) return this.ready;
+    this.ready = (async () => {
+      if (!ct.cid || !ct.sec || !ct.tok) { const e = new Error('Enter your cTrader Client ID, Client Secret and Access token in Settings.'); e.status = 401; throw e; }
+      const ws = this.ws = new WebSocket(this.host());
+      await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('Cannot open the cTrader connection')); });
+      ws.onclose = () => { this.ws = null; this.ready = null; clearInterval(this.hb); for (const p of this.pend.values()) p.rej(new Error('cTrader connection closed')); this.pend.clear(); };
+      ws.onmessage = (ev) => {
+        let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+        if (m.payloadType === 2131) { const p = m.payload || {}; if (p.bid) { this.ticks.push({ t: Date.now() / 1000, p: p.bid / 1e5 }); if (this.ticks.length > 20000) this.ticks.splice(0, 5000); } return; }
+        const w = m.clientMsgId && this.pend.get(m.clientMsgId);
+        if (!w) return;
+        this.pend.delete(m.clientMsgId); clearTimeout(w.t);
+        if (m.payloadType === 2142 || m.payloadType === 50) {
+          const p = m.payload || {}; const e = new Error('cTrader: ' + (p.description || p.errorCode || 'error')); e.status = /TOKEN|AUTH|CREDENTIAL/i.test(p.errorCode || '') ? 401 : 400; w.rej(e);
+        } else w.res(m.payload || {});
+      };
+      this.hb = setInterval(() => { try { ws.send(JSON.stringify({ payloadType: 51, payload: {} })); } catch (e) {} }, 10000);
+      await this.send(2100, { clientId: ct.cid, clientSecret: ct.sec });
+      const al = await this.send(2149, { accessToken: ct.tok });
+      const accs = (al.ctidTraderAccount || []).filter((a) => !!a.isLive === (S.env === 'live'));
+      if (!accs.length) { const e = new Error('No cTrader ' + (S.env === 'live' ? 'live' : 'demo') + ' account is linked to this token.'); e.status = 401; throw e; }
+      this.acc = +accs[0].ctidTraderAccountId;
+      await this.send(2102, { ctidTraderAccountId: this.acc, accessToken: ct.tok });
+      const sl = await this.send(2114, { ctidTraderAccountId: this.acc });
+      const syms = sl.symbol || [];
+      const g = syms.find((x) => /^XAU\/?USD/i.test(x.symbolName || '')) || syms.find((x) => /XAU/i.test(x.symbolName || '') && /USD/i.test(x.symbolName || '')) || syms.find((x) => /^GOLD$/i.test(x.symbolName || ''));
+      if (!g) throw new Error('This cTrader account has no XAUUSD symbol.');
+      this.sym = +g.symbolId; this.symName = g.symbolName;
+      await this.send(2127, { ctidTraderAccountId: this.acc, symbolId: [this.sym] });
+    })().catch((e) => { this.close(); throw e; });
+    return this.ready;
+  },
+};
+const CT_PER = { M1: 1, M5: 5, M15: 7, H1: 9, H4: 10 };
+const CT_SPAN = { M1: 302400000, M5: 302400000, M15: 21168000000, H1: 21168000000, H4: 31622400000 };
+async function ctrader(tf, count) {
+  await CT.connect();
+  const sec = SnR.TF_SEC[tf], now = Date.now() / 1000;
+  let out = [], to = Date.now(), loops = 0;
+  while (out.length < count && loops++ < 12) {
+    const from = Math.max(0, to - Math.min(CT_SPAN[tf], (count - out.length) * sec * 1000 * 1.6 + sec * 1000 * 2));
+    const r = await CT.send(2137, { ctidTraderAccountId: CT.acc, symbolId: CT.sym, period: CT_PER[tf], fromTimestamp: Math.floor(from), toTimestamp: Math.floor(to), count: Math.min(5000, count - out.length) });
+    const rows = (r.trendbar || []).map((b) => {
+      const lo = +b.low, t = (+b.utcTimestampInMinutes) * 60;
+      return { t, o: (lo + +(b.deltaOpen || 0)) / 1e5, h: (lo + +(b.deltaHigh || 0)) / 1e5, l: lo / 1e5, c: (lo + +(b.deltaClose || 0)) / 1e5, done: t + sec <= now };
+    }).filter((b) => !out.length || b.t < out[0].t).sort((a, b) => a.t - b.t);
+    out = rows.concat(out);
+    if (count <= 10) break;
+    to = from - 1;
+    if (!rows.length && loops > 3) break;
+  }
+  out = out.slice(-count);
+  // forming bar from live ticks (trendbar history holds closed bars)
+  const k = Math.floor(now / sec) * sec, L = out[out.length - 1];
+  const tk = CT.ticks.filter((x) => x.t >= k);
+  if (tk.length && (!L || L.t < k)) {
+    const ps = tk.map((x) => x.p);
+    out.push({ t: k, o: L ? L.c : ps[0], h: Math.max(...ps, L ? L.c : ps[0]), l: Math.min(...ps, L ? L.c : ps[0]), c: ps[ps.length - 1], done: false });
+  } else if (tk.length && L && L.t === k) {
+    const ps = tk.map((x) => x.p); L.h = Math.max(L.h, ...ps); L.l = Math.min(L.l, ...ps); L.c = ps[ps.length - 1]; L.done = false;
+  }
+  return out;
+}
+
 // Capital.com (CFD broker): REST prices for GOLD, session tokens from POST /session
 const CAP_HOSTS = { practice: 'https://demo-api-capital.backend-capital.com', live: 'https://api-capital.backend-capital.com' };
 const CAP_RES = { M1: 'MINUTE', M5: 'MINUTE_5', M15: 'MINUTE_15', H1: 'HOUR', H4: 'HOUR_4' };
@@ -841,8 +920,8 @@ async function binance(tf, count) {
   }
   return out;
 }
-const srcName = () => (demo ? 'sample data' : S.src === 'binance' ? 'Binance PAXG' : S.src === 'capital' ? 'Capital.com ' + (S.env === 'live' ? 'live' : 'demo') : 'OANDA ' + (S.env === 'live' ? 'live' : 'demo'));
-const connected = () => demo || S.src === 'binance' || (S.src === 'capital' ? !!(cap.key && cap.id && cap.pw) : !!token);
+const srcName = () => (demo ? 'sample data' : S.src === 'binance' ? 'Binance PAXG' : S.src === 'capital' ? 'Capital.com ' + (S.env === 'live' ? 'live' : 'demo') : S.src === 'ctrader' ? 'cTrader ' + (S.env === 'live' ? 'live' : 'demo') : 'OANDA ' + (S.env === 'live' ? 'live' : 'demo'));
+const connected = () => demo || S.src === 'binance' || (S.src === 'capital' ? !!(cap.key && cap.id && cap.pw) : S.src === 'ctrader' ? !!(ct.cid && ct.sec && ct.tok) : !!token);
 
 // demo: random walk built once per session, then ticks
 let demoBase = null;
@@ -866,7 +945,7 @@ function demoTick() {
   if (now - L.t >= 60) demoBase.push({ t: L.t + 60, o: L.c, h: Math.max(L.c, c), l: Math.min(L.c, c), c });
   else { L.c = c; L.h = Math.max(L.h, c); L.l = Math.min(L.l, c); }
 }
-const get = (tf, n) => (demo ? Promise.resolve(demoBars(tf, n)) : S.src === 'binance' ? binance(tf, n) : S.src === 'capital' ? capital(tf, n) : oanda(tf, n));
+const get = (tf, n) => (demo ? Promise.resolve(demoBars(tf, n)) : S.src === 'binance' ? binance(tf, n) : S.src === 'capital' ? capital(tf, n) : S.src === 'ctrader' ? ctrader(tf, n) : oanda(tf, n));
 
 function htfNeeded() {
   const z = SnR.zoneTfs(S.tf, { mode: S.mode, useB: true });
@@ -898,11 +977,11 @@ async function loadAll() {
     chart.timeScale().scrollToRealTime();
     status('Live · ' + srcName(), demo ? '#f5b041' : '#4cc9b0');
     errCount = 0;
-    pollTimer = setInterval(poll, demo ? 1500 : S.src === 'binance' ? 2000 : S.src === 'capital' ? 3000 : 4000);
+    pollTimer = setInterval(poll, demo ? 1500 : S.src === 'binance' ? 2000 : S.src === 'capital' ? 3000 : S.src === 'ctrader' ? 1500 : 4000);
     htfTimer = setInterval(pollHtf, 60000);
   } catch (e) {
     status('Error', '#ef5350');
-    msg(S.src === 'capital' && !demo ? (e.status ? e.message : 'Cannot reach Capital.com (' + e.message + ').') : S.src === 'binance' && !demo ? 'Cannot reach Binance (' + e.message + '). Check the internet connection, or switch Price source in Settings.' : e.status ? e.message : 'Cannot connect to OANDA (' + e.message + '). If this keeps happening, the browser may be blocking direct connections; set a Proxy in Settings.');
+    msg(S.src === 'ctrader' && !demo ? (e.status ? e.message : 'Cannot reach cTrader (' + e.message + ').') : S.src === 'capital' && !demo ? (e.status ? e.message : 'Cannot reach Capital.com (' + e.message + ').') : S.src === 'binance' && !demo ? 'Cannot reach Binance (' + e.message + '). Check the internet connection, or switch Price source in Settings.' : e.status ? e.message : 'Cannot connect to OANDA (' + e.message + '). If this keeps happening, the browser may be blocking direct connections; set a Proxy in Settings.');
   } finally { busy = false; }
 }
 function clearTimers() { clearInterval(pollTimer); clearInterval(htfTimer); }
@@ -1137,12 +1216,13 @@ $('indDefaults').addEventListener('click', () => {
 $('indOpen').addEventListener('click', openInd);
 $('indBtn').addEventListener('click', openInd);
 function openSettings() {
-  $('sToken').value = token; $('sEnv').value = S.env; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sSrc').value = S.src; $('cId').value = cap.id; $('cKey').value = cap.key; $('cPw').value = cap.pw; showSrc();
+  $('sToken').value = token; $('sEnv').value = S.env; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sSrc').value = S.src; $('cId').value = cap.id; $('cKey').value = cap.key; $('cPw').value = cap.pw; $('tCid').value = ct.cid; $('tSec').value = ct.sec; $('tTok').value = ct.tok; showSrc();
   if (!$('setDlg').open) $('setDlg').showModal();
 }
 function readSettings() {
   token = $('sToken').value.trim(); store.set('snr.token', token);
   cap = { id: $('cId').value.trim(), key: $('cKey').value.trim(), pw: $('cPw').value }; store.set('snr.cap', cap); capSess = null;
+  ct = { cid: $('tCid').value.trim(), sec: $('tSec').value.trim(), tok: $('tTok').value.trim() }; store.set('snr.ct', ct); CT.close();
   Object.assign(S, { env: $('sEnv').value, proxy: $('sProxy').value.trim(), bg: $('sBg').value, src: $('sSrc').value });
   save(); applyTheme();
 }
@@ -1151,6 +1231,7 @@ function showSrc() {
   const v = $('sSrc').value;
   document.querySelectorAll('.srcC').forEach((el) => (el.style.display = v === 'capital' ? 'flex' : 'none'));
   document.querySelectorAll('.srcO').forEach((el) => (el.style.display = v === 'oanda' ? '' : 'none'));
+  document.querySelectorAll('.srcT').forEach((el) => (el.style.display = v === 'ctrader' ? 'flex' : 'none'));
   document.querySelectorAll('.srcB').forEach((el) => (el.style.display = v === 'binance' ? '' : 'none'));
 }
 $('sSrc').addEventListener('change', showSrc);

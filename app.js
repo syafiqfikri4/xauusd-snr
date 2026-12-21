@@ -1030,7 +1030,7 @@ function applyTick(p, t) {
 // Sifting.io XAUUSD (spot gold): REST OHLCV bars + live ticks over WebSocket.
 // The free plan allows 10,000 REST calls a month, so bars are kept on this device (IndexedDB) and only missing bars
 // are asked for. Live candles are built from WebSocket ticks, which do not count towards the REST limit.
-let sft = store.get('snr.sft', { key: '' });
+let sft = Object.assign({ key: '', proxy: '' }, store.get('snr.sft', {}));
 const SF_API = 'https://api.sifting.io/v1/hist/commodities/XAUUSD/bars';
 const SF_WS = 'wss://stream.sifting.io/ws/v1';
 const SF_IV = { M1: '1m', M5: '5m', M15: '15m', H1: '1h', D: '1d' };
@@ -1063,19 +1063,20 @@ function sfCalls(add) {
   if (add) { c.n += add; store.set('snr.sftCalls', c); }
   return c.n;
 }
-async function sfFetch(q, key) {
+async function sfFetch(q, key, proxy) {
   key = key || sft.key;
   if (!key) { const e = new Error('Enter your Sifting.io API key in Settings.'); e.status = 401; throw e; }
+  const px = (proxy != null ? proxy : sft.proxy || '').replace(/\/+$/, '');
   const go = async (byQuery) => {
-    const url = SF_API + '?' + q + (byQuery ? '&api_key=' + encodeURIComponent(key) : '');
+    const url = (px ? px + SF_API.replace('https://api.sifting.io', '') : SF_API) + '?' + q + (byQuery ? '&api_key=' + encodeURIComponent(key) : '');
     sfCalls(1);
     return fetch(url, { cache: 'no-store', headers: byQuery ? { Accept: 'application/json' } : { Accept: 'application/json', 'X-API-Key': key } });
   };
   let r;
   try { r = await go(sfAuthQ); } catch (e) {
     // a network error here is usually the browser refusing the key header (CORS): try the key in the address once
-    if (sfAuthQ) throw e;
-    r = await go(true); sfAuthQ = true; store.set('snr.sftQ', true);
+    if (sfAuthQ || px) { if (!px) e.message += ' (Sifting.io only lets its own website read candles from a browser: add the proxy address in Settings)'; throw e; }
+    try { r = await go(true); } catch (e2) { e2.message = 'blocked by the browser (CORS). Sifting.io only lets its own website read candles from a browser: add the proxy address in Settings'; throw e2; } sfAuthQ = true; store.set('snr.sftQ', true);
   }
   if (!r.ok) {
     let d = ''; try { const j = await r.json(); d = j.error && (j.error.message || j.error.code || j.error) || j.message || ''; } catch (e) {}
@@ -1167,6 +1168,7 @@ function sfOpen(key, onTick, onInfo) {
     onInfo({ raw: m, tier: m.tier, maxSubs: m.max_subs });
     if (!subbed && (m.op === 'auth' || m.f === 'ack' || m.tier)) sub();
   };
+  ws.addEventListener('close', (ev) => { if (ev.reason) onInfo({ err: ev.reason, code: ev.code, closed: true }); });
   return ws;
 }
 function sfStream() {
@@ -1186,24 +1188,24 @@ function sfStream() {
   ws.onerror = () => { try { ws.close(); } catch (e) {} };
 }
 // Settings > Test connection: REST bars + live tick, in plain words
-async function sfTest(key, out) {
+async function sfTest(key, out, proxy) {
   const say = (s) => { out.innerHTML += s + '<br>'; };
   out.innerHTML = '';
   if (!key) { say('✗ Paste your API key first.'); return; }
   say('Checking candles (REST)…');
   try {
     const q = 'start=' + sfIso(Date.now() / 1000 - 3 * 86400) + '&interval=5m&order=asc&limit=5000';
-    const j = await sfFetch(q, key);
+    const j = await sfFetch(q, key, proxy);
     const rows = sfRows(j);
     if (!rows.length) say('⚠ Connected, but no XAUUSD candles came back.');
     else { const L = rows.reduce((a, b) => (b.t > a.t ? b : a)); say('✓ Candles OK: ' + rows.length + ' XAUUSD M5 candles, last close ' + fmt(L.c) + ' at ' + tMy(L.t) + (sfAuthQ ? ' (key sent in the address)' : '')); }
-  } catch (e) { say('✗ Candles failed: ' + esc(e.message || String(e)) + (e.status ? '' : '. The browser may be blocking Sifting.io (CORS); tell Claude.')); }
+  } catch (e) { say('✗ Candles failed: ' + esc(e.message || String(e))); }
   say('Checking live price (WebSocket)…');
   await new Promise((res) => {
     let done = false, ws;
     const fin = (s) => { if (done) return; done = true; say(s); try { ws.close(); } catch (e) {} res(); };
     try {
-      ws = sfOpen(key, (p, t, m) => fin('✓ Live price OK: ' + fmt(p) + (m.b && m.a ? ' (bid ' + fmt(+m.b) + ' / ask ' + fmt(+m.a) + ')' : '')), (i) => { if (i.err) fin('✗ Live price: ' + esc(String(i.err))); else if (i.tier) say('Plan: ' + esc(String(i.tier)) + (i.maxSubs ? ', ' + i.maxSubs + ' symbols' : '')); });
+      ws = sfOpen(key, (p, t, m) => fin('✓ Live price OK: ' + fmt(p) + (m.b && m.a ? ' (bid ' + fmt(+m.b) + ' / ask ' + fmt(+m.a) + ')' : '')), (i) => { if (i.err) fin('✗ Live price: ' + esc(String(i.err)) + (/auth/i.test(String(i.err)) ? '. Sifting did not accept this key for live prices: check the key, and that Commodities is turned on for it in your Sifting dashboard.' : '')); else if (i.tier) say('Plan: ' + esc(String(i.tier)) + (i.maxSubs ? ', ' + i.maxSubs + ' symbols' : '')); });
       ws.onclose = () => fin('✗ Live connection closed before a price came (market closed at the weekend?).');
     } catch (e) { fin('✗ Live price: ' + esc(e.message || String(e))); }
     setTimeout(() => fin('⚠ No live price within 15 s. At the weekend the gold market is closed, so this is normal then.'), 15000);
@@ -1509,14 +1511,14 @@ $('indDefaults').addEventListener('click', () => {
 $('indOpen').addEventListener('click', openInd);
 $('indBtn').addEventListener('click', openInd);
 function openSettings() {
-  $('sToken').value = token; $('sEnv').value = S.env; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sTheme').value = S.theme; $('sSrc').value = S.src; $('cId').value = cap.id; $('cKey').value = cap.key; $('cPw').value = cap.pw; $('tCid').value = ct.cid; $('tSec').value = ct.sec; $('tTok').value = ct.tok; $('sfKey').value = sft.key; $('sfOut').innerHTML = ''; showSrc();
+  $('sToken').value = token; $('sEnv').value = S.env; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sTheme').value = S.theme; $('sSrc').value = S.src; $('cId').value = cap.id; $('cKey').value = cap.key; $('cPw').value = cap.pw; $('tCid').value = ct.cid; $('tSec').value = ct.sec; $('tTok').value = ct.tok; $('sfKey').value = sft.key; $('sfProxy').value = sft.proxy || ''; $('sfOut').innerHTML = ''; showSrc();
   if (!$('setDlg').open) $('setDlg').showModal();
 }
 function readSettings() {
   token = $('sToken').value.trim(); store.set('snr.token', token);
   cap = { id: $('cId').value.trim(), key: $('cKey').value.trim(), pw: $('cPw').value }; store.set('snr.cap', cap); capSess = null;
   ct = { cid: $('tCid').value.trim(), sec: $('tSec').value.trim(), tok: $('tTok').value.trim() }; store.set('snr.ct', ct); CT.close();
-  const nk = $('sfKey').value.trim(); if (nk !== sft.key) { sft = { key: nk }; store.set('snr.sft', sft); sfAuthQ = false; store.set('snr.sftQ', false); }
+  const nk = $('sfKey').value.trim(), np = $('sfProxy').value.trim(); if (nk !== sft.key || np !== sft.proxy) { sft = { key: nk, proxy: np }; store.set('snr.sft', sft); sfAuthQ = false; store.set('snr.sftQ', false); }
   Object.assign(S, { env: $('sEnv').value, proxy: $('sProxy').value.trim(), bg: $('sBg').value, theme: $('sTheme').value, src: $('sSrc').value });
   save(); applyTheme();
 }
@@ -1530,7 +1532,7 @@ function showSrc() {
   document.querySelectorAll('.srcS').forEach((el) => (el.style.display = v === 'sifting' ? 'flex' : 'none'));
 }
 $('sSrc').addEventListener('change', showSrc);
-$('sfTest').addEventListener('click', () => { const b = $('sfTest'); b.disabled = true; sfTest($('sfKey').value.trim(), $('sfOut')).finally(() => (b.disabled = false)); });
+$('sfTest').addEventListener('click', () => { const b = $('sfTest'); b.disabled = true; sfTest($('sfKey').value.trim(), $('sfOut'), $('sfProxy').value.trim()).finally(() => (b.disabled = false)); });
 $('setForm').addEventListener('submit', (e) => { e.preventDefault(); readSettings(); $('setDlg').close(); demo = !connected(); loadAll(); });
 $('demoBtn').addEventListener('click', () => { readSettings(); $('setDlg').close(); demo = true; loadAll(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && connected() && res) poll(); });

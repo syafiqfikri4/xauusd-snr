@@ -78,7 +78,7 @@
     if (sec < 86400) return Math.floor(sec / 3600) + t(' jam ', 'h ') + Math.round((sec % 3600) / 60) + 'm';
     return Math.round(sec / 86400) + t(' hari', ' days');
   };
-  const shortName = (e) => (e.type || typeOf(e.title)) === 'Other' ? e.title : (e.type || typeOf(e.title));
+  const shortName = (e) => { const k = e.type || typeOf(e.title); if (k !== 'Other') return k; const w = e.title.replace(/[^A-Za-z ]/g, ' ').trim().split(/\s+/); return w.length > 1 ? w.map((x) => x[0]).join('').toUpperCase().slice(0, 4) : e.title.slice(0, 8); };
 
   // normal candle size: ATR, but never below 60% of the median ATR (weekend PAXG candles are tiny, so a
   // normal Monday candle would otherwise look like a 20x spike)
@@ -211,7 +211,7 @@
       const e = L.released.e;
       el.textContent = '📰 ' + shortName(e) + ' ' + inTxt(e.t - now);
       el.style.color = '#fca5a5'; el.style.borderColor = '#7f1d1d'; el.hidden = false;
-    } else if (L.next && L.next.t - now < 24 * 3600) {
+    } else if (L.next && L.next.t - now < 3 * 3600) {
       const e = L.next, soon = e.t - now < 60 * MIN;
       el.textContent = '📰 ' + shortName(e) + ' ' + inTxt(e.t - now);
       el.style.color = soon && major(e) ? '#fca5a5' : ''; el.style.borderColor = soon && major(e) ? '#7f1d1d' : ''; el.hidden = false;
@@ -247,9 +247,9 @@
   }
   function cardLine() {
     const L = live(), now = nowS();
-    if (L.released && L.released.buy != null) return `📰 ${esc(shortName(L.released.e))} ${t('dah keluar', 'is out')} · BUY ${pct(L.released.buy)} / SELL ${pct(1 - L.released.buy)}`;
+    if (L.released && L.released.buy != null) return `📰 ${esc(L.released.e.title)} ${t('dah keluar', 'is out')} · BUY ${pct(L.released.buy)} / SELL ${pct(1 - L.released.buy)}`;
     if (L.spike) return `📰 ${t('Spike macam news', 'News-like spike')} (${L.spike.x.toFixed(1)}× ${t('biasa', 'normal')})`;
-    if (L.next) return `📰 ${esc(shortName(L.next))} ${dayName(L.next.t).toLowerCase()} ${mytHM(L.next.t)} (${inTxt(L.next.t - now)})`;
+    if (L.next) return `📰 ${esc(L.next.title)} ${dayName(L.next.t).toLowerCase()} ${mytHM(L.next.t)} (${inTxt(L.next.t - now)})`;
     return cal.length ? `📰 ${t('Tiada news USD besar minggu ni', 'No big USD news this week')}` : '';
   }
 

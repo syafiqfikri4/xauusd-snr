@@ -234,7 +234,7 @@ html.th-claude #banner{font-family:inherit}
 <main>
   <div id="chartWrap">
    <div id="chartArea">
-    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <button id="indOpen" aria-label="Indicator settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">app v34</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
+    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">SnR Gold v10.1 <button id="indOpen" aria-label="Indicator settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">app v35</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
     <canvas id="gridCv"></canvas>
     <div id="chart"></div>
     <button id="fsBtn" aria-label="Full screen chart"></button>
@@ -300,8 +300,14 @@ html.th-claude #banner{font-family:inherit}
   <form class="dlg" id="setForm" method="dialog">
     <h2>Settings</h2>
     <p class="hint">Keys and tokens are stored on this device only and are sent only to the price provider.</p>
-    <label>Price source<select id="sSrc"><option value="ctrader">cTrader XAUUSD (Open API)</option><option value="capital">Capital.com GOLD (needs API key)</option><option value="oanda">OANDA XAU/USD (needs token)</option><option value="binance">Binance PAXG/USDT (no token, gold token)</option></select></label>
+    <label>Price source<select id="sSrc"><option value="sifting">Sifting.io XAUUSD (free API key)</option><option value="ctrader">cTrader XAUUSD (Open API)</option><option value="capital">Capital.com GOLD (needs API key)</option><option value="oanda">OANDA XAU/USD (needs token)</option><option value="binance">Binance PAXG/USDT (no token, gold token)</option></select></label>
     <p class="hint srcB">Binance PAXG is a gold token. It moves with gold but can differ from your broker by a few dollars, and it also trades on weekends.</p>
+    <div class="srcS" style="display:flex;flex-direction:column;gap:12px">
+      <p class="hint">Sifting.io: make a free account at sifting.io, copy your API key (starts with sft_). Free plan: real spot XAUUSD, live price, 10,000 candle requests a month (the app keeps candles on this device to save them).</p>
+      <label>Sifting.io API key<input id="sfKey" type="password" autocomplete="off" autocapitalize="off" placeholder="sft_…"></label>
+      <button type="button" class="btn" id="sfTest">Test connection</button>
+      <div id="sfOut" class="hint" style="line-height:1.5"></div>
+    </div>
     <div class="srcT" style="display:flex;flex-direction:column;gap:12px">
       <p class="hint">cTrader: openapi.ctrader.com → your app → Credentials (Client ID, Secret) and Playground → scope "accounts" → Get token.</p>
       <label>Client ID<input id="tCid" type="text" autocomplete="off" autocapitalize="off"></label>
@@ -363,13 +369,13 @@ html.th-claude #banner{font-family:inherit}
   </form>
 </dialog>
 
-<script src="lightweight-charts.standalone.production.js?v=34"></script>
-<script src="engine.js?v=34"></script>
-<script src="app.js?v=34"></script>
-<script src="ai-news.js?v=34"></script>
-<script src="ai.js?v=34"></script>
-<script src="ai-context.js?v=34"></script>
-<script src="ai-discover.js?v=34"></script>
-<script src="ai-control.js?v=34"></script>
+<script src="lightweight-charts.standalone.production.js?v=35"></script>
+<script src="engine.js?v=35"></script>
+<script src="app.js?v=35"></script>
+<script src="ai-news.js?v=35"></script>
+<script src="ai.js?v=35"></script>
+<script src="ai-context.js?v=35"></script>
+<script src="ai-discover.js?v=35"></script>
+<script src="ai-control.js?v=35"></script>
 </body>
 </html>

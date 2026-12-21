@@ -340,6 +340,10 @@ function draw() {
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, right, h); ctx.clip();
   drawNews(ts, right, h);
   if (res) { drawIndicator(ts, right, h); drawAiSetups(ts, right); }
+  if (window.Demo && !replay) {
+    const X = (t) => { let lo = 0, hi = bars.length - 1; if (hi < 0 || t < bars[0].t) return null; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (bars[m].t <= t) lo = m; else hi = m - 1; } return ts.logicalToCoordinate(lo); };
+    try { window.Demo.draw({ ctx, X, Y: (p) => cs.priceToCoordinate(p), right, tag }); } catch (e) { /* demo marks are optional */ }
+  }
   drawShapes(right);
   drawTables(right, h - ts.height());
   if (selX != null) {
@@ -1031,6 +1035,7 @@ function applyTick(p, t) {
 // The free plan allows 10,000 REST calls a month, so bars are kept on this device (IndexedDB) and only missing bars
 // are asked for. Live candles are built from WebSocket ticks, which do not count towards the REST limit.
 let sft = Object.assign({ key: '', proxy: '' }, store.get('snr.sft', {}));
+let liveSpr = null, liveSprAt = 0;                         // live bid/ask spread (Sifting ticks) for the demo account
 const SF_API = 'https://api.sifting.io/v1/hist/commodities/XAUUSD/bars';
 const SF_WS = 'wss://stream.sifting.io/ws/v1';
 const SF_IV = { M1: '1m', M5: '5m', M15: '15m', H1: '1h', D: '1d' };
@@ -1176,7 +1181,7 @@ function sfStream() {
   if (demo || S.src !== 'sifting' || !sft.key || !window.WebSocket) return;
   const gen = sfWsGen;
   let ws;
-  try { ws = sfOpen(sft.key, (p, t) => { if (gen !== sfWsGen) return; sfLive = true; sfTick(p, t); applyTick(p, t); }, (i) => { if (gen === sfWsGen) Object.assign(sfInfo, i); }); } catch (e) { return; }
+  try { ws = sfOpen(sft.key, (p, t, m) => { if (gen !== sfWsGen) return; sfLive = true; if (m && +m.a > 0 && +m.b > 0) { liveSpr = +m.a - +m.b; liveSprAt = Date.now(); } sfTick(p, t); applyTick(p, t); }, (i) => { if (gen === sfWsGen) Object.assign(sfInfo, i); }); } catch (e) { return; }
   sfWs = ws;
   sfPing = setInterval(() => { try { ws.send(JSON.stringify({ op: 'ping' })); } catch (e) {} }, 60000);
   ws.onclose = () => {
@@ -1369,6 +1374,7 @@ function compute(initial) {
   updateLive();
   requestAnimationFrame(draw);
   if (window.AI) window.AI.onCompute(initial);
+  if (window.Demo) window.Demo.onCompute(initial);
 }
 function updateLive() {
   const b = bars[bars.length - 1]; if (!b) return;
@@ -1381,6 +1387,7 @@ function updateLive() {
   $('lgPrice').textContent = fmt(b.c) + '  ' + (d >= 0 ? '+' : '') + d.toFixed(2) + ' (' + (d >= 0 ? '+' : '') + pc.toFixed(2) + '%)';
   $('lgPrice').style.color = d >= 0 ? TV.teal : TV.red;
   draw();
+  if (window.Demo && !replay) window.Demo.onPrice();
 }
 
 const fmt = (p) => p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1545,6 +1552,7 @@ window.APP = {
   get S() { return S; }, get res() { return res; }, get bars() { return allBars; }, get htf() { return htf; }, get demo() { return demo; },
   get replay() { return !!replay; }, get: (tf, n) => get(tf, n), htfNeeded, engSettings, fmt, esc, OFF, beep,
   get srcName() { return srcName(); }, get m1() { return m1; },
+  get spread() { return S.src === 'sifting' && Date.now() - liveSprAt < 30e3 ? liveSpr : null; },
   get closedBars() { return bars.filter((b) => b.done !== false); },
   get view() { return bars; },
   redraw: () => requestAnimationFrame(draw),

@@ -423,7 +423,7 @@ function applyTheme() {
   chart.applyOptions({ layout: { textColor: t.text }, rightPriceScale: { borderColor: t.border }, timeScale: { borderColor: t.border } });
   $('lgSym').textContent = S.src === 'binance' && !demo ? 'PAX Gold / TetherUS' : 'Gold Spot / U.S. Dollar';
   if (S.src === 'capital' && !demo) $('lgSym').textContent = 'Gold';
-  $('lgSrc').textContent = demo ? 'OANDA' : S.src === 'ctrader' ? 'CTRADER' : S.src === 'binance' ? 'BINANCE' : S.src === 'capital' ? 'CAPITALCOM' : 'OANDA';
+  $('lgSrc').textContent = demo ? 'OANDA' : S.src === 'ctrader' ? 'CTRADER' : S.src === 'sifting' ? 'SIFTING' : S.src === 'binance' ? 'BINANCE' : S.src === 'capital' ? 'CAPITALCOM' : 'OANDA';
   { const bn = S.src === 'binance' && !demo, sy = document.querySelector('.sym'); sy.querySelector('span').textContent = bn ? 'PAX Gold / TetherUS' : 'Gold / US Dollar'; sy.querySelector('b').textContent = bn ? 'PAXGUSDT' : 'XAUUSD'; }
   $('lgTf').textContent = S.tf.replace('M', '').replace('H1', '60').replace('H4', '240');
   draw();
@@ -1027,8 +1027,191 @@ function applyTick(p, t) {
   tickPend = true;
   requestAnimationFrame(() => { tickPend = false; if (!replay && !busy) updateLive(); });
 }
-const srcName = () => (demo ? 'sample data' : S.src === 'binance' ? 'Binance PAXG' : S.src === 'capital' ? 'Capital.com ' + (S.env === 'live' ? 'live' : 'demo') : S.src === 'ctrader' ? 'cTrader ' + (S.env === 'live' ? 'live' : 'demo') : 'OANDA ' + (S.env === 'live' ? 'live' : 'demo'));
-const connected = () => demo || S.src === 'binance' || (S.src === 'capital' ? !!(cap.key && cap.id && cap.pw) : S.src === 'ctrader' ? !!(ct.cid && ct.sec && ct.tok) : !!token);
+// Sifting.io XAUUSD (spot gold): REST OHLCV bars + live ticks over WebSocket.
+// The free plan allows 10,000 REST calls a month, so bars are kept on this device (IndexedDB) and only missing bars
+// are asked for. Live candles are built from WebSocket ticks, which do not count towards the REST limit.
+let sft = store.get('snr.sft', { key: '' });
+const SF_API = 'https://api.sifting.io/v1/hist/commodities/XAUUSD/bars';
+const SF_WS = 'wss://stream.sifting.io/ws/v1';
+const SF_IV = { M1: '1m', M5: '5m', M15: '15m', H1: '1h', D: '1d' };
+const SF_CAP = { M1: 3000, M5: 20000, M15: 8000, H1: 9000, D: 600 };
+const SFC = { M1: [], M5: [], M15: [], H1: [], D: [] };   // bars per base timeframe (t in seconds)
+const sfFrom = {}, sfLast = {};                            // oldest start asked for, last REST refresh (s)
+let sfAuthQ = store.get('snr.sftQ', false);                // true: send the key as ?api_key= (if the header is blocked)
+// ---- device cache (IndexedDB) ----
+const sfDb = (() => {
+  let p = null;
+  const open = () => p || (p = new Promise((res) => { try { const r = indexedDB.open('snr-sifting', 1); r.onupgradeneeded = () => r.result.createObjectStore('bars'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch (e) { res(null); } }));
+  return {
+    async get(k) { const db = await open(); if (!db) return null; return new Promise((res) => { try { const q = db.transaction('bars').objectStore('bars').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } }); },
+    async put(k, v) { const db = await open(); if (!db) return; try { db.transaction('bars', 'readwrite').objectStore('bars').put(v, k); } catch (e) {} },
+  };
+})();
+let sfLoaded = null;
+function sfLoad() {
+  return sfLoaded || (sfLoaded = (async () => {
+    for (const b in SFC) { const v = await sfDb.get(b); if (v && Array.isArray(v.bars)) { SFC[b] = v.bars; sfFrom[b] = v.from; } }
+  })());
+}
+const sfSaveT = {};
+function sfSave(b) { clearTimeout(sfSaveT[b]); sfSaveT[b] = setTimeout(() => sfDb.put(b, { bars: SFC[b], from: sfFrom[b] }), 3000); }
+// ---- REST calls used this month (free plan: 10,000) ----
+function sfCalls(add) {
+  const m = new Date().toISOString().slice(0, 7);
+  let c = store.get('snr.sftCalls', { m, n: 0 });
+  if (c.m !== m) c = { m, n: 0 };
+  if (add) { c.n += add; store.set('snr.sftCalls', c); }
+  return c.n;
+}
+async function sfFetch(q, key) {
+  key = key || sft.key;
+  if (!key) { const e = new Error('Enter your Sifting.io API key in Settings.'); e.status = 401; throw e; }
+  const go = async (byQuery) => {
+    const url = SF_API + '?' + q + (byQuery ? '&api_key=' + encodeURIComponent(key) : '');
+    sfCalls(1);
+    return fetch(url, { cache: 'no-store', headers: byQuery ? { Accept: 'application/json' } : { Accept: 'application/json', 'X-API-Key': key } });
+  };
+  let r;
+  try { r = await go(sfAuthQ); } catch (e) {
+    // a network error here is usually the browser refusing the key header (CORS): try the key in the address once
+    if (sfAuthQ) throw e;
+    r = await go(true); sfAuthQ = true; store.set('snr.sftQ', true);
+  }
+  if (!r.ok) {
+    let d = ''; try { const j = await r.json(); d = j.error && (j.error.message || j.error.code || j.error) || j.message || ''; } catch (e) {}
+    const e = new Error('Sifting.io ' + r.status + (d ? ': ' + d : '') + (r.status === 401 || r.status === 403 ? ' (check the API key in Settings)' : r.status === 429 ? ' (too many requests, wait a minute)' : ''));
+    e.status = r.status === 401 || r.status === 403 ? 401 : r.status; throw e;
+  }
+  return r.json();
+}
+const sfIso = (s) => new Date(s * 1000).toISOString().replace(/\.\d+Z$/, 'Z');
+function sfRows(j) {
+  const a = Array.isArray(j) ? j : j.data || j.bars || j.results || [];
+  return a.map((b) => { const t = +(b.t != null ? b.t : b.time); return { t: Math.floor(t > 1e11 ? t / 1000 : t), o: +b.o, h: +b.h, l: +b.l, c: +b.c }; }).filter((b) => b.t > 0 && b.c > 0);
+}
+// all bars of one interval from `from` (s) to `to` (s, or now), following pages
+async function sfRange(base, from, to) {
+  let q = 'start=' + sfIso(from) + (to ? '&end=' + sfIso(to) : '') + '&interval=' + SF_IV[base] + '&order=asc&limit=5000', out = [];
+  for (let k = 0; k < 25; k++) {
+    const j = await sfFetch(q);
+    out = out.concat(sfRows(j));
+    const cur = j && j.meta && (j.meta.next_cursor || j.meta.nextCursor);
+    if (!cur) break;
+    q = 'start=' + sfIso(from) + (to ? '&end=' + sfIso(to) : '') + '&interval=' + SF_IV[base] + '&order=asc&limit=5000&cursor=' + encodeURIComponent(cur);
+  }
+  return out;
+}
+function sfMerge(base, rows) {
+  if (!rows.length) return;
+  const m = new Map();
+  for (const b of SFC[base]) m.set(b.t, b);
+  for (const b of rows) m.set(b.t, b);
+  SFC[base] = [...m.values()].sort((a, b) => a.t - b.t).slice(-SF_CAP[base]);
+  sfSave(base);
+}
+async function sfEnsure(base, need) {
+  await sfLoad();
+  const sec = SnR.TF_SEC[base], now = Date.now() / 1000;
+  need = Math.min(need, SF_CAP[base]);
+  let c = SFC[base];
+  // older history (once: remember how far back we asked, so missing old data is not asked for again)
+  const want = now - need * sec * 1.45 - 3 * 86400;
+  if (c.length < need && !(sfFrom[base] <= want + sec)) {
+    const rows = await sfRange(base, want, c.length ? c[0].t - 1 : null);
+    sfFrom[base] = Math.min(sfFrom[base] || Infinity, want); sfMerge(base, rows); sfLast[base] = now; c = SFC[base];
+  }
+  // newest bars: not needed while live ticks come in; otherwise refresh now and then (less often near the monthly limit)
+  const L = c[c.length - 1], every = sfCalls(0) > 8000 ? 900 : 300;
+  if (!L || (!sfLive && now - (sfLast[base] || 0) > Math.max(sec, every) && now - L.t > sec)) {
+    const rows = await sfRange(base, L ? L.t : want, null);
+    sfLast[base] = now; sfMerge(base, rows);
+  }
+  return SFC[base];
+}
+async function sifting(tf, count) {
+  const now = Date.now() / 1000, sec = SnR.TF_SEC[tf];
+  let out;
+  if (tf === 'H4') {
+    // no 4-hour bars at Sifting: build them from 1-hour bars
+    const h = await sfEnsure('H1', count * 4 + 4); out = [];
+    for (const b of h) {
+      const k = Math.floor(b.t / sec) * sec, L = out[out.length - 1];
+      if (L && L.t === k) { L.h = Math.max(L.h, b.h); L.l = Math.min(L.l, b.l); L.c = b.c; } else out.push({ t: k, o: b.o, h: b.h, l: b.l, c: b.c });
+    }
+  } else out = (await sfEnsure(tf, count)).map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c }));
+  for (const b of out) b.done = b.t + sec <= now;
+  return out.slice(-count);
+}
+// ---- live ticks (WebSocket) ----
+let sfWs = null, sfWsGen = 0, sfRetry = null, sfLive = false, sfPing = null, sfInfo = {};
+function sfStop() { sfWsGen++; clearTimeout(sfRetry); clearInterval(sfPing); sfLive = false; if (sfWs) { try { sfWs.close(); } catch (e) {} sfWs = null; } }
+function sfTick(p, t) {
+  for (const base in SFC) {
+    const c = SFC[base]; if (!c.length) continue;
+    const sec = SnR.TF_SEC[base], k = Math.floor(t / sec) * sec, L = c[c.length - 1];
+    if (k === L.t) { L.c = p; if (p > L.h) L.h = p; if (p < L.l) L.l = p; }
+    else if (k > L.t) { c.push({ t: k, o: p, h: p, l: p, c: p }); if (c.length > SF_CAP[base]) c.shift(); sfSave(base); }
+  }
+}
+// opens the stream; with `test` it reports what happened instead of feeding the chart
+function sfOpen(key, onTick, onInfo) {
+  const ws = new WebSocket(SF_WS);
+  let subbed = false;
+  const sub = () => { if (subbed) return; subbed = true; try { ws.send(JSON.stringify({ op: 'subscribe', product: 'com', symbols: ['XAUUSD'] })); } catch (e) {} };
+  ws.onopen = () => { ws.send(JSON.stringify({ op: 'auth', key })); setTimeout(sub, 1500); };
+  ws.onmessage = (ev) => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (m.f === 'tick') { const p = +m.p > 0 ? +m.p : +m.b > 0 && +m.a > 0 ? (+m.b + +m.a) / 2 : 0; if (p > 0) onTick(p, (+m.t || Date.now()) / 1000, m); return; }
+    if (m.f === 'pong') return;
+    if (m.f === 'error' || m.error || m.code) { onInfo({ err: m.code || m.error || m.message || 'error', raw: m }); return; }
+    onInfo({ raw: m, tier: m.tier, maxSubs: m.max_subs });
+    if (!subbed && (m.op === 'auth' || m.f === 'ack' || m.tier)) sub();
+  };
+  return ws;
+}
+function sfStream() {
+  sfStop();
+  if (demo || S.src !== 'sifting' || !sft.key || !window.WebSocket) return;
+  const gen = sfWsGen;
+  let ws;
+  try { ws = sfOpen(sft.key, (p, t) => { if (gen !== sfWsGen) return; sfLive = true; sfTick(p, t); applyTick(p, t); }, (i) => { if (gen === sfWsGen) Object.assign(sfInfo, i); }); } catch (e) { return; }
+  sfWs = ws;
+  sfPing = setInterval(() => { try { ws.send(JSON.stringify({ op: 'ping' })); } catch (e) {} }, 60000);
+  ws.onclose = () => {
+    if (gen !== sfWsGen) return;
+    clearInterval(sfPing); sfLive = false;
+    for (const b in sfLast) sfLast[b] = 0;   // ticks may have been missed: refresh from REST
+    sfRetry = setTimeout(() => { if (gen === sfWsGen) sfStream(); }, 5000);
+  };
+  ws.onerror = () => { try { ws.close(); } catch (e) {} };
+}
+// Settings > Test connection: REST bars + live tick, in plain words
+async function sfTest(key, out) {
+  const say = (s) => { out.innerHTML += s + '<br>'; };
+  out.innerHTML = '';
+  if (!key) { say('✗ Paste your API key first.'); return; }
+  say('Checking candles (REST)…');
+  try {
+    const q = 'start=' + sfIso(Date.now() / 1000 - 3 * 86400) + '&interval=5m&order=asc&limit=5000';
+    const j = await sfFetch(q, key);
+    const rows = sfRows(j);
+    if (!rows.length) say('⚠ Connected, but no XAUUSD candles came back.');
+    else { const L = rows.reduce((a, b) => (b.t > a.t ? b : a)); say('✓ Candles OK: ' + rows.length + ' XAUUSD M5 candles, last close ' + fmt(L.c) + ' at ' + tMy(L.t) + (sfAuthQ ? ' (key sent in the address)' : '')); }
+  } catch (e) { say('✗ Candles failed: ' + esc(e.message || String(e)) + (e.status ? '' : '. The browser may be blocking Sifting.io (CORS); tell Claude.')); }
+  say('Checking live price (WebSocket)…');
+  await new Promise((res) => {
+    let done = false, ws;
+    const fin = (s) => { if (done) return; done = true; say(s); try { ws.close(); } catch (e) {} res(); };
+    try {
+      ws = sfOpen(key, (p, t, m) => fin('✓ Live price OK: ' + fmt(p) + (m.b && m.a ? ' (bid ' + fmt(+m.b) + ' / ask ' + fmt(+m.a) + ')' : '')), (i) => { if (i.err) fin('✗ Live price: ' + esc(String(i.err))); else if (i.tier) say('Plan: ' + esc(String(i.tier)) + (i.maxSubs ? ', ' + i.maxSubs + ' symbols' : '')); });
+      ws.onclose = () => fin('✗ Live connection closed before a price came (market closed at the weekend?).');
+    } catch (e) { fin('✗ Live price: ' + esc(e.message || String(e))); }
+    setTimeout(() => fin('⚠ No live price within 15 s. At the weekend the gold market is closed, so this is normal then.'), 15000);
+  });
+  say('REST calls used this month: ' + sfCalls(0) + ' of 10,000 (free plan).');
+}
+const srcName = () => (demo ? 'sample data' : S.src === 'sifting' ? 'Sifting XAUUSD' : S.src === 'binance' ? 'Binance PAXG' : S.src === 'capital' ? 'Capital.com ' + (S.env === 'live' ? 'live' : 'demo') : S.src === 'ctrader' ? 'cTrader ' + (S.env === 'live' ? 'live' : 'demo') : 'OANDA ' + (S.env === 'live' ? 'live' : 'demo'));
+const connected = () => demo || S.src === 'binance' || (S.src === 'sifting' ? !!sft.key : S.src === 'capital' ? !!(cap.key && cap.id && cap.pw) : S.src === 'ctrader' ? !!(ct.cid && ct.sec && ct.tok) : !!token);
 
 // demo: random walk built once per session, then ticks
 let demoBase = null;
@@ -1052,7 +1235,7 @@ function demoTick() {
   if (now - L.t >= 60) demoBase.push({ t: L.t + 60, o: L.c, h: Math.max(L.c, c), l: Math.min(L.c, c), c });
   else { L.c = c; L.h = Math.max(L.h, c); L.l = Math.min(L.l, c); }
 }
-const get = (tf, n) => (demo ? Promise.resolve(demoBars(tf, n)) : S.src === 'binance' ? binance(tf, n) : S.src === 'capital' ? capital(tf, n) : S.src === 'ctrader' ? ctrader(tf, n) : oanda(tf, n));
+const get = (tf, n) => (demo ? Promise.resolve(demoBars(tf, n)) : S.src === 'sifting' ? sifting(tf, n) : S.src === 'binance' ? binance(tf, n) : S.src === 'capital' ? capital(tf, n) : S.src === 'ctrader' ? ctrader(tf, n) : oanda(tf, n));
 
 function htfNeeded() {
   const z = SnR.zoneTfs(S.tf, { mode: S.mode, useB: true });
@@ -1084,15 +1267,15 @@ async function loadAll() {
     chart.timeScale().scrollToRealTime();
     status('Live · ' + srcName(), demo ? '#f5b041' : '#4cc9b0');
     errCount = 0;
-    pollTimer = setInterval(poll, demo ? 1500 : S.src === 'binance' ? 2000 : S.src === 'capital' ? 3000 : S.src === 'ctrader' ? 1500 : 4000);
+    pollTimer = setInterval(poll, demo ? 1500 : S.src === 'binance' ? 2000 : S.src === 'sifting' ? 1500 : S.src === 'capital' ? 3000 : S.src === 'ctrader' ? 1500 : 4000);
     htfTimer = setInterval(pollHtf, 60000);
-    bnStream();
+    bnStream(); sfStream();
   } catch (e) {
     status('Error', '#ef5350');
-    msg(S.src === 'ctrader' && !demo ? (e.status ? e.message : 'Cannot reach cTrader (' + e.message + ').') : S.src === 'capital' && !demo ? (e.status ? e.message : 'Cannot reach Capital.com (' + e.message + ').') : S.src === 'binance' && !demo ? 'Cannot reach Binance (' + e.message + '). Check the internet connection, or switch Price source in Settings.' : e.status ? e.message : 'Cannot connect to OANDA (' + e.message + '). If this keeps happening, the browser may be blocking direct connections; set a Proxy in Settings.');
+    msg(S.src === 'sifting' && !demo ? (e.status ? e.message : 'Cannot reach Sifting.io (' + e.message + '). Use Settings > Test connection to see why.') : S.src === 'ctrader' && !demo ? (e.status ? e.message : 'Cannot reach cTrader (' + e.message + ').') : S.src === 'capital' && !demo ? (e.status ? e.message : 'Cannot reach Capital.com (' + e.message + ').') : S.src === 'binance' && !demo ? 'Cannot reach Binance (' + e.message + '). Check the internet connection, or switch Price source in Settings.' : e.status ? e.message : 'Cannot connect to OANDA (' + e.message + '). If this keeps happening, the browser may be blocking direct connections; set a Proxy in Settings.');
   } finally { busy = false; }
 }
-function clearTimers() { clearInterval(pollTimer); clearInterval(htfTimer); bnStreamStop(); }
+function clearTimers() { clearInterval(pollTimer); clearInterval(htfTimer); bnStreamStop(); sfStop(); }
 
 async function poll() {
   if (busy || document.hidden) return;
@@ -1108,7 +1291,7 @@ async function poll() {
     const closedNow = lastClosed();
     if (closedNow !== lastClosedT) { await pollHtf(true); compute(false); }
     else updateLive();
-    if (!demo) status((bnWsLive ? 'Real-time · ' : 'Live · ') + srcName(), '#4cc9b0');
+    if (!demo) status((bnWsLive || sfLive ? 'Real-time · ' : 'Live · ') + srcName(), '#4cc9b0');
   } catch (e) {
     if (++errCount >= 3) { status('Disconnected, retrying…', '#ef5350'); }
   } finally { busy = false; }
@@ -1326,13 +1509,14 @@ $('indDefaults').addEventListener('click', () => {
 $('indOpen').addEventListener('click', openInd);
 $('indBtn').addEventListener('click', openInd);
 function openSettings() {
-  $('sToken').value = token; $('sEnv').value = S.env; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sTheme').value = S.theme; $('sSrc').value = S.src; $('cId').value = cap.id; $('cKey').value = cap.key; $('cPw').value = cap.pw; $('tCid').value = ct.cid; $('tSec').value = ct.sec; $('tTok').value = ct.tok; showSrc();
+  $('sToken').value = token; $('sEnv').value = S.env; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sTheme').value = S.theme; $('sSrc').value = S.src; $('cId').value = cap.id; $('cKey').value = cap.key; $('cPw').value = cap.pw; $('tCid').value = ct.cid; $('tSec').value = ct.sec; $('tTok').value = ct.tok; $('sfKey').value = sft.key; $('sfOut').innerHTML = ''; showSrc();
   if (!$('setDlg').open) $('setDlg').showModal();
 }
 function readSettings() {
   token = $('sToken').value.trim(); store.set('snr.token', token);
   cap = { id: $('cId').value.trim(), key: $('cKey').value.trim(), pw: $('cPw').value }; store.set('snr.cap', cap); capSess = null;
   ct = { cid: $('tCid').value.trim(), sec: $('tSec').value.trim(), tok: $('tTok').value.trim() }; store.set('snr.ct', ct); CT.close();
+  const nk = $('sfKey').value.trim(); if (nk !== sft.key) { sft = { key: nk }; store.set('snr.sft', sft); sfAuthQ = false; store.set('snr.sftQ', false); }
   Object.assign(S, { env: $('sEnv').value, proxy: $('sProxy').value.trim(), bg: $('sBg').value, theme: $('sTheme').value, src: $('sSrc').value });
   save(); applyTheme();
 }
@@ -1343,8 +1527,10 @@ function showSrc() {
   document.querySelectorAll('.srcO').forEach((el) => (el.style.display = v === 'oanda' ? '' : 'none'));
   document.querySelectorAll('.srcT').forEach((el) => (el.style.display = v === 'ctrader' ? 'flex' : 'none'));
   document.querySelectorAll('.srcB').forEach((el) => (el.style.display = v === 'binance' ? '' : 'none'));
+  document.querySelectorAll('.srcS').forEach((el) => (el.style.display = v === 'sifting' ? 'flex' : 'none'));
 }
 $('sSrc').addEventListener('change', showSrc);
+$('sfTest').addEventListener('click', () => { const b = $('sfTest'); b.disabled = true; sfTest($('sfKey').value.trim(), $('sfOut')).finally(() => (b.disabled = false)); });
 $('setForm').addEventListener('submit', (e) => { e.preventDefault(); readSettings(); $('setDlg').close(); demo = !connected(); loadAll(); });
 $('demoBtn').addEventListener('click', () => { readSettings(); $('setDlg').close(); demo = true; loadAll(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && connected() && res) poll(); });

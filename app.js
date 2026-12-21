@@ -236,7 +236,9 @@ function drawIndicator(ts, right, h) {
     if (x0 == null || x2 == null || x2 < 0 || xb > right) continue;
     const c = s.side === 1 ? TV.teal : TV.red;
     const ai = window.AI && window.AI.signalInfo ? window.AI.signalInfo(s) : null;
-    ctx.globalAlpha = ai && ai.skip ? 0.35 : 1;
+    const ow = window.Owner && window.Owner.chartInfo ? window.Owner.chartInfo(s) : null;   // the AI owner's view: higher modes + its own filters
+    const skipped = (ai && ai.skip) || (ow && ow.skip);
+    ctx.globalAlpha = skipped ? 0.35 : 1;
     const zy1 = Y(s.zoneHi), zy2 = Y(s.zoneLo);
     if (zy1 != null && zy2 != null) {
       ctx.fillStyle = rgba(c, 0.18); ctx.fillRect(xb, zy1, x2 - xb, Math.max(2, zy2 - zy1));
@@ -255,9 +257,9 @@ function drawIndicator(ts, right, h) {
         else { ctx.moveTo(x0, ty); ctx.lineTo(x0 - sz, ty - sz * 1.6); ctx.lineTo(x0 + sz, ty - sz * 1.6); }
         ctx.fill();
         if (s === last) {
-          const txt = (buy ? 'BUY' : 'SELL') + ' · ' + s.risk + (ai && ai.grade ? ' · AI ' + ai.grade : '') + (ai && ai.skip ? ' skip' : '') + (ai && ai.news ? ' · 📰 ' + ai.news : '');
+          const txt = (buy ? 'BUY' : 'SELL') + ' · ' + s.risk + (ai && ai.grade ? ' · AI ' + ai.grade : '') + (skipped ? ' skip' : '') + (ow && ow.tag ? ' · ' + ow.tag : '') + (ai && ai.news ? ' · 📰 ' + ai.news : '');
           const ga = ctx.globalAlpha; ctx.globalAlpha = 1;
-          tag(x0, buy ? ty + sz * 1.6 + 2 : ty - sz * 1.6 - 2, txt, ai && ai.skip ? '#5d5d5d' : ai && ai.grade === 'A' ? '#B8862B' : c, '#fff', buy ? 'up' : 'down');
+          tag(x0, buy ? ty + sz * 1.6 + 2 : ty - sz * 1.6 - 2, txt, skipped ? '#5d5d5d' : ai && ai.grade === 'A' ? '#B8862B' : c, '#fff', buy ? 'up' : 'down');
           ctx.globalAlpha = ga;
         }
       }

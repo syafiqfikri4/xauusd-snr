@@ -184,7 +184,7 @@
     if (B.length !== res.atr.length) return;
     for (const s of P().setups) {
       if (s.stage === 'dropped') continue;
-      for (const o of D.scan(data, s, Math.max(12, B.length - 400))) sigs.push(Object.assign(o, { stage: s.stage, ms: s.ms, en: s.en, all: s.all }));
+      for (const o of D.scan(data, s, Math.max(12, B.length - 400))) sigs.push(Object.assign(o, { stage: s.stage, ms: s.ms, nm: s.en, all: s.all }));
     }
     sigs.sort((a, b) => a.i - b.i);
     const last = sigs[sigs.length - 1];
@@ -194,8 +194,8 @@
         lastLive = key;
         const sd = last.side === 1 ? 'BUY' : 'SELL';
         const st = last.stage === 'live' ? '' : ' (paper)';
-        feed(`◆ Setup AI${st}: ${sd} "${last.ms}". Entry ${fmt(last.en)} · SL ${fmt(last.sl)} · TP ${fmt(last.tp)}`, `◆ AI setup${st}: ${sd} "${last.en}". Entry ${fmt(last.en)} · SL ${fmt(last.sl)} · TP ${fmt(last.tp)}`, last.side === 1 ? 'buy' : 'sell');
-        if (last.stage === 'live' && AI.notify) AI.notify(`AI ◆ ${sd}: ${t(last.ms, last.en)} · Entry ${fmt(last.en)} SL ${fmt(last.sl)} TP ${fmt(last.tp)}`, 'aic-' + key);
+        feed(`◆ Setup AI${st}: ${sd} "${last.ms}". Entry ${fmt(last.en)} · SL ${fmt(last.sl)} · TP ${fmt(last.tp)}`, `◆ AI setup${st}: ${sd} "${last.nm}". Entry ${fmt(last.en)} · SL ${fmt(last.sl)} · TP ${fmt(last.tp)}`, last.side === 1 ? 'buy' : 'sell');
+        if (last.stage === 'live' && AI.notify) AI.notify(`AI ◆ ${sd}: ${t(last.ms, last.nm)} · Entry ${fmt(last.en)} SL ${fmt(last.sl)} TP ${fmt(last.tp)}`, 'aic-' + key);
       }
     } else if (initial && last) lastLive = last.id + ':' + last.t;
   }

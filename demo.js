@@ -31,8 +31,16 @@
   }
   let D = LS.get('snr.demo', null);
   if (!D || !D.set) D = blank();
+  const oldV = D.set.v;
   D.set = Object.assign({}, DEF, D.set);
-  if (!(D.set.v >= 38)) { D.set.lotMode = 'eom'; D.set.maxLot = Math.max(1, D.set.maxLot); D.set.maxOpen = Math.max(4, D.set.maxOpen); D.set.v = 38; }
+  // repair: v38 opened AI ◆ trades with a broken entry price (NaN). Drop those trades and rebuild the balance.
+  if (!Number.isFinite(D.bal) || D.closed.some((c) => !Number.isFinite(c.usd)) || D.open.some((o) => !Number.isFinite(o.en))) {
+    D.open = D.open.filter((o) => Number.isFinite(o.en) && Number.isFinite(o.lot));
+    D.closed = D.closed.filter((c) => Number.isFinite(c.usd));
+    let b = +D.set.start; for (const c of D.closed) { b += c.usd; c.bal = b; }
+    D.bal = b; D.empty = false;
+  }
+  if (!(oldV >= 38)) { D.set.lotMode = 'eom'; D.set.maxLot = Math.max(1, D.set.maxLot); D.set.maxOpen = Math.max(4, D.set.maxOpen); D.set.v = 38; }
   const save = () => {
     const ks = Object.keys(D.seen);
     if (ks.length > 3000) { const cut = now() - 7 * 86400; for (const k of ks) { const t = +k.split(':').slice(-2, -1)[0]; if (!(t > cut)) delete D.seen[k]; } }
@@ -151,6 +159,7 @@
       return;
     }
     const en = fillIn(e.side, e.price), slPips = Math.abs(en - e.sl) / PIP, lot = lotFor(slPips);
+    if (![en, e.sl, e.tp, slPips, lot].every(Number.isFinite) || slPips <= 0) { skip(e, T('Data setup rosak, dilangkau', 'Broken setup data, skipped')); return; }
     const tr = { id: D.id++, side: e.side, lot, en, mid: e.price, sl: e.sl, tp: e.tp, sl0: e.sl, t: e.t, setup: e.setup, grade: e.grade, risk: e.risk, tf: e.tf, mode: e.mode || 'AI', f: e.f, slPips, be: false, mfe: 0, mae: 0 };
     D.open.push(tr);
     if (live && window.AI && AI.notify) AI.notify('Demo: ' + (e.side === 1 ? 'BUY' : 'SELL') + ' ' + lot.toFixed(2) + ' @ ' + A.fmt(en) + ' · SL ' + slPips.toFixed(0) + ' pips', 'demo-o-' + tr.id);
@@ -177,7 +186,7 @@
     let guard = 10;
     while (D.open.length && guard--) {
       const used = D.open.reduce((a, tr) => a + marginOf(tr.lot, mid), 0), eq = D.bal + openPnl(mid);
-      if (eq >= 0.5 * used) break;
+      if (!Number.isFinite(eq) || eq >= 0.5 * used) break;
       const worst = D.open.slice().sort((a, b) => pipsOf(a, fillOut(a.side, mid)) * a.lot - pipsOf(b, fillOut(b.side, mid)) * b.lot)[0];
       closeTrade(worst, mid, t, 'MC');
     }
@@ -394,7 +403,7 @@
       const sk = D.skipped.slice(-6).reverse();
       return `<div class="aiCard"><h3>${T('Baki', 'Balance')}</h3><div class="dmBig" id="dmEq2">${money(eq)}</div>
           <div class="aiK" style="margin-top:6px"><div><b>${money(D.bal)}</b><span>${T('Baki tutup', 'Closed balance')}</span></div><div><b>${money(eq - used)}</b><span>${T('Margin bebas', 'Free margin')}</span></div><div><b class="${cls(maxDD())}">${money(maxDD())}</b><span>Max DD</span></div></div>
-          <p class="aiNote">${T('Harga live XAUUSD + spread', 'Live XAUUSD price + spread')} ${A.spread != null ? (A.spread / PIP).toFixed(1) + ' pips (live)' : s.spread + ' pips'} · ${T('lot', 'lot')} ${s.lotMode === 'fixed' ? s.lot.toFixed(2) : s.riskPct + '% ' + T('risiko', 'risk')} · ${T('1 pip = $0.10 bagi 0.01 lot', '1 pip = $0.10 per 0.01 lot')}${info ? '<br>' + info : ''}</p></div>
+          <p class="aiNote">${T('Harga live XAUUSD + spread', 'Live XAUUSD price + spread')} ${A.spread != null ? (A.spread / PIP).toFixed(1) + ' pips (live)' : s.spread + ' pips'} · ${T('lot', 'lot')} ${s.lotMode === 'risk' ? s.riskPct + '% ' + T('risiko', 'risk') : lotNow().toFixed(2)} · ${T('1 pip = $0.10 bagi 0.01 lot', '1 pip = $0.10 per 0.01 lot')}${info ? '<br>' + info : ''}</p></div>
         ${noticeHtml()}
         <div class="aiCard"><h3>${T('Trade terbuka · live', 'Open trades · live')}</h3>${openRows(p)}</div>
         <div class="aiCard"><h3>${T('Sejarah trade', 'Trade history')}</h3>${last.length ? `<table class="aiT"><tr><th>${T('Masa', 'Time')}</th><th></th><th>Setup</th><th>Pips</th><th>$</th></tr>` + last.map((c) => `<tr><td>${dm(c.tx)}</td><td><span class="dmPill ${c.side === 1 ? 'dmBuy' : 'dmSell'}">${c.side === 1 ? 'BUY' : 'SELL'}</span></td><td>${c.setup}${c.grade ? ' · ' + c.grade : ''} · ${c.why}</td><td class="${cls(c.pips)}">${sgn(c.pips)}</td><td class="${cls(c.usd)}">${money(c.usd)}</td></tr>`).join('') + '</table>' : `<p class="aiNote">${T('Belum ada trade. Akaun demo masuk sendiri bila signal baru keluar.', 'No trades yet. The demo enters by itself when a new signal comes.')}</p>`}</div>

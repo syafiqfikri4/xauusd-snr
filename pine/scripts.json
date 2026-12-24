@@ -1,6 +1,14 @@
 {
-  "updated": "2026-12-20",
+  "updated": "2026-12-24",
   "scripts": [
+    {
+      "id": "zonejurnal1",
+      "name": "Zone Jurnal v1 (testing)",
+      "file": "Zone_Jurnal_v1.pine",
+      "date": "2026-12-24",
+      "tag": "Testing",
+      "note": "Chart M5 or M1. H1 zones in their own colours: Swing (yellow), FVG (blue), Fibo (purple), with a 1/3 to 3/3 overlap score. Candle turns white inside a zone, green for BUY confirm, pink for SELL confirm; one zone is enough. Keeps an open win/loss record. NOT proven: single zones lost in the 2004-2025 test, so demo only."
+    },
     {
       "id": "v11ai",
       "name": "SnR Gold v11 AI",

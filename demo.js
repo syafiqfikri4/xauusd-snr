@@ -22,7 +22,7 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full */ } },
   };
   const DEF = { start: 100, lev: 500, spread: 3, lotMode: 'eom', lot: 0.01, maxLot: 1, riskPct: 5, auto: true, minGrade: 'B', maxOpen: 4, dayLoss: 10, maxStreak: 3, newsPause: true, spreadMax: 6, be: 30, aiSetups: true,
-    tDay: 5, tWeek: 13, tMonth: 50, lnS: true, lnI: true, lnW: true, v: 38 };
+    tDay: 5, tWeek: 13, tMonth: 50, lnS: true, lnI: true, lnW: true, lnZ: true, zMin: '1', v: 38 };
   const GR = { A: 3, B: 2, C: 1, Any: 0 };
 
   function blank(set) {
@@ -115,6 +115,14 @@
       if (e.rk < 0.5 * e.r0 || e.tpR * e.rk < 3 * D.set.spread * PIP) { D.seen[e.key] = 1; skip(e, T('Harga dah terlalu dekat SL', 'Price already too close to SL')); continue; }
       out.push(e);
     }
+    // Zone Jurnal confirms on M5 (zone-jurnal.js), whatever chart is open
+    if (window.ZJ) for (const e of ZJ.entries()) {
+      if (D.seen[e.key]) continue;
+      if (e.t < D.born || e.t < D.lastT - 600) { D.seen[e.key] = 1; continue; }
+      if (e.t > tNow) continue;
+      if (D.set.lnZ && e.sc < +D.set.zMin) { D.seen[e.key] = 1; skip(e, T('Zone Jurnal ' + e.sc + '/3 bawah minimum ' + D.set.zMin + '/3', 'Zone Jurnal ' + e.sc + '/3 below minimum ' + D.set.zMin + '/3')); continue; }
+      out.push(e);
+    }
     for (const s of (window.Owner ? [] : A.res ? A.res.signals : [])) {
       const key = tf + ':' + s.t + ':' + s.side;
       if (D.seen[key]) continue;
@@ -160,7 +168,7 @@
     }
     const en = fillIn(e.side, e.price), slPips = Math.abs(en - e.sl) / PIP, lot = lotFor(slPips);
     if (![en, e.sl, e.tp, slPips, lot].every(Number.isFinite) || slPips <= 0) { skip(e, T('Data setup rosak, dilangkau', 'Broken setup data, skipped')); return; }
-    const tr = { id: D.id++, side: e.side, lot, en, mid: e.price, sl: e.sl, tp: e.tp, sl0: e.sl, t: e.t, setup: e.setup, grade: e.grade, risk: e.risk, tf: e.tf, mode: e.mode || 'AI', f: e.f, slPips, be: false, mfe: 0, mae: 0 };
+    const tr = { id: D.id++, side: e.side, lot, en, mid: e.price, sl: e.sl, tp: e.tp, sl0: e.sl, t: e.t, setup: e.setup, grade: e.grade, risk: e.risk, tf: e.tf, mode: e.mode || 'AI', f: e.f, slPips, be: false, noBe: e.noBe, mfe: 0, mae: 0 };
     D.open.push(tr);
     if (live && window.AI && AI.notify) AI.notify('Demo: ' + (e.side === 1 ? 'BUY' : 'SELL') + ' ' + lot.toFixed(2) + ' @ ' + A.fmt(en) + ' · SL ' + slPips.toFixed(0) + ' pips', 'demo-o-' + tr.id);
   }
@@ -178,7 +186,7 @@
     if ((fav - tr.tp) * s >= 0) { closeTrade(tr, tr.tp, t, 'TP'); return; }
     const p = (fav - tr.mid) * s / PIP;
     tr.mfe = Math.max(tr.mfe, p); tr.mae = Math.min(tr.mae, (adv - tr.mid) * s / PIP);
-    if (D.set.be > 0 && !tr.be && p >= D.set.be) { tr.be = true; tr.sl = tr.en + s * spreadPx() / 2; }
+    if (D.set.be > 0 && !tr.be && !tr.noBe && p >= D.set.be) { tr.be = true; tr.sl = tr.en + s * spreadPx() / 2; }
   }
 
   // margin call: equity under 50% of the margin in use closes the worst trade first (like a broker stop out)
@@ -199,6 +207,7 @@
     if (busy || A.replay || A.demo || !A.view.length) return;
     busy = true;
     try {
+      if (window.ZJ) await ZJ.ready();
       if (window.Owner) await Owner.refresh();
       const tNow = now(), gap = tNow - D.lastT;
       const ents = pendingEntries(tNow);
@@ -415,7 +424,7 @@
       const all = stats(D.closed), wk = {};
       for (const c of D.closed) (wk[weekKey(c.tx)] = wk[weekKey(c.tx)] || []).push(c);
       const wks = Object.keys(wk).sort().reverse().slice(0, 8);
-      const bt = backtest(), dr = all;
+      const bt = backtest(), dr = stats(D.closed.filter((c) => c.mode !== 'Zone Jurnal'));   // Zone Jurnal keeps its own record in its card
       let cmp;
       if (!bt) cmp = T('Belum ada data backtest.', 'No backtest data yet.');
       else if (dr.n < 10) cmp = T(`Perlu sekurang-kurangnya 10 trade demo untuk banding (sekarang ${dr.n}).`, `Needs at least 10 demo trades to compare (now ${dr.n}).`);
@@ -429,7 +438,7 @@
         ${modeTable()}
         <div class="aiCard"><h3>${T('Ikut minggu (waktu Malaysia)', 'By week (Malaysia time)')}</h3>${wks.length ? `<table class="aiT"><tr><th>${T('Minggu', 'Week')}</th><th>Trade</th><th>Win</th><th>Pips</th><th>$</th></tr>` + wks.map((k) => { const x = stats(wk[k]); return `<tr><td>${k.slice(5)}</td><td>${x.n}</td><td>${(x.w * 100).toFixed(0)}%</td><td class="${cls(x.pips)}">${sgn(x.pips, 0)}</td><td class="${cls(x.usd)}">${money(x.usd)}</td></tr>`; }).join('') + '</table>' : `<p class="aiNote">-</p>`}</div>
         <div class="aiCard"><h3>${T('Demo vs backtest', 'Demo vs backtest')}</h3><table class="aiT"><tr><th></th><th>Trade</th><th>Win</th><th>R/trade</th></tr>
-          <tr><td>Demo</td><td>${dr.n}</td><td>${(dr.w * 100).toFixed(0)}%</td><td class="${cls(dr.r)}">${sgn(dr.r, 2)}</td></tr>
+          <tr><td>Demo (SnR)</td><td>${dr.n}</td><td>${(dr.w * 100).toFixed(0)}%</td><td class="${cls(dr.r)}">${sgn(dr.r, 2)}</td></tr>
           ${bt ? `<tr><td>Backtest (${A.S.tf})</td><td>${bt.n}</td><td>${(bt.w * 100).toFixed(0)}%</td><td class="${cls(bt.r)}">${sgn(bt.r, 2)}</td></tr>` : ''}</table><p class="aiP">${cmp}</p>
           <p class="aiNote">${T('Backtest guna exit indicator (TP1 + spread). Demo guna TP1, SL dan breakeven dari setting demo.', 'The backtest uses the indicator exit (TP1 + spread). The demo uses TP1, SL and breakeven from the demo settings.')}</p></div>
         <div class="aiCardBtns"><button class="aiBtn pri" type="button" id="dmCsv">${T('Muat turun CSV', 'Download CSV')}</button><button class="aiBtn" type="button" id="dmCsvC">${T('Salin CSV', 'Copy CSV')}</button></div>`;
@@ -449,8 +458,8 @@
         <p class="aiNote">${riskAt != null ? (T(`Dengan lot ${lotNow().toFixed(2)}, SL biasa ~55 pips = rugi ~$${riskAt.toFixed(2)} setiap loss (${(riskAt / Math.max(1, D.bal) * 100).toFixed(1)}% baki).`, `With ${lotNow().toFixed(2)} lot, a usual ~55 pip SL = ~$${riskAt.toFixed(2)} per loss (${(riskAt / Math.max(1, D.bal) * 100).toFixed(1)}% of the balance).`) + (s.lotMode === 'eom' ? ' ' + T('Lot naik hanya bila baki akhir bulan naik. AI tak boleh ubah lot.', 'Lot only rises when the end-of-month balance rises. The AI cannot change the lot.') : '')) : T('Lot dikira dari baki dan jarak SL, minimum 0.01. Dengan modal kecil, risiko sebenar boleh lebih tinggi dari peratus ini.', 'Lot is worked out from the balance and SL distance, minimum 0.01. With a small balance the real risk can be higher than this percent.')}</p></div>
       <div class="aiCard"><h3>${T('Sasaran', 'Targets')}</h3>${num('tDay', 1, T('Sehari', 'Per day'), '%')}${num('tWeek', 1, T('Seminggu', 'Per week'), '%')}${num('tMonth', 5, T('Sebulan', 'Per month'), '%')}
         <p class="aiNote">${T('Capai sasaran hari pun AI terus trade. Kalau hari tak capai, minggu mesti lulus. Minggu gagal: AI belajar semula.', 'The AI keeps trading after the day target. If a day misses, the week must pass. A failed week makes the AI learn again.')}</p></div>
-      <div class="aiCard"><h3>${T('Mode serentak', 'Modes at once')}</h3>${chk('lnS', 'Scalping M5 · max 2')}${chk('lnI', 'Intraday M15 · max 1')}${chk('lnW', 'Swing H1 · max 1')}
-        <p class="aiNote">${T('Semua mode jalan di belakang, tak kira chart apa dibuka. Swing cuma jadi panduan arah sehingga baki $300.', 'All modes run in the background whatever chart is open. Swing only guides direction until the balance is $300.')}</p></div>
+      <div class="aiCard"><h3>${T('Mode serentak', 'Modes at once')}</h3>${chk('lnS', 'Scalping M5 · max 2')}${chk('lnI', 'Intraday M15 · max 1')}${chk('lnW', 'Swing H1 · max 1')}${chk('lnZ', 'Zone Jurnal M5 · max 1')}${s.lnZ ? sel('zMin', T('Zone Jurnal: zone bertindih minimum', 'Zone Jurnal: minimum overlap'), [['1', '1/3'], ['2', '2/3'], ['3', '3/3']]) : ''}
+        <p class="aiNote">${T('Semua mode jalan di belakang, tak kira chart apa dibuka. Swing cuma jadi panduan arah sehingga baki $300.', 'All modes run in the background whatever chart is open. Swing only guides direction until the balance is $300.')}${s.lnZ ? ' ' + T('Zone Jurnal: TP sama jauh dengan SL, tiada breakeven (sama macam ujian). SL dia besar, jadi satu loss boleh capai had rugi sehari.', 'Zone Jurnal: TP as far as SL, no breakeven (same as in the test). Its SL is wide, so one loss can reach the daily loss limit.') : ''}</p></div>
       <div class="aiCard"><h3>${T('Bila nak trade', 'When to trade')}</h3>
         ${chk('auto', 'Auto-trade')}${sel('minGrade', T('Gred AI minimum', 'Minimum AI grade'), [['Any', T('Semua', 'Any')], ['C', 'C'], ['B', 'B'], ['A', 'A']])}
         ${chk('aiSetups', T('Ambil setup AI ◆ (live)', 'Take AI ◆ setups (live)'))}
@@ -495,7 +504,7 @@
     const { ctx, X, Y, right, tag } = g, tf = A.S.tf;
     const p = lastPrice();
     const list = D.closed.slice(-60);
-    const short = (m) => ({ Scalping: 'Scalp', Intraday: 'Intra', Swing: 'Swing' })[m] || 'Demo';
+    const short = (m) => ({ Scalping: 'Scalp', Intraday: 'Intra', Swing: 'Swing', 'Zone Jurnal': 'Zone' })[m] || 'Demo';
     ctx.save();
     for (const c of list) {
       const x0 = X(c.t), x1 = X(c.tx), y0 = Y(c.en), y1 = Y(c.ex);

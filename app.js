@@ -11,7 +11,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0, sideW: 0, bg: 'tv', tables: false, src: 'oanda', tlNum: 3, tlExt: 30, tlLook: 300, shZones: true, shSR: true, shTL: true, shLines: true }, store.get('snr.settings', {}));
+let S = Object.assign({ tf: 'M5', mode: 'Scalping', env: 'practice', proxy: '', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, notif: false, chartType: 'candles', grid: 'fine', chartH: 0, sideW: 0, bg: 'tv', tables: false, src: 'oanda', tlNum: 3, tlExt: 30, tlLook: 300, shZones: true, shSR: true, shTL: true, shLines: true, snrOn: true }, store.get('snr.settings', {}));
 let token = store.get('snr.token', '');
 let cap = store.get('snr.cap', { id: '', key: '', pw: '' });
 let ct = store.get('snr.ct', { cid: '', sec: '', tok: '' });
@@ -59,6 +59,7 @@ function makeSeries(type) {
 }
 let cs = makeSeries(S.chartType);
 // display data for the chosen chart type (Heikin Ashi is display only; signals use real prices)
+function zjPaint(d, t) { const c = window.ZJ && window.ZJ.color(t); if (c) d.color = d.wickColor = d.borderColor = c; }   // Zone Jurnal: candle in a zone / confirmed
 function seriesData(list) {
   const ty = S.chartType;
   if (ty === 'line' || ty === 'area') return list.map((b) => ({ time: b.t + OFF, value: b.c }));
@@ -66,12 +67,12 @@ function seriesData(list) {
     const out = []; let po = 0, pc = 0;
     list.forEach((b, i) => {
       const c = (b.o + b.h + b.l + b.c) / 4, o = i ? (po + pc) / 2 : (b.o + b.c) / 2;
-      out.push({ time: b.t + OFF, open: o, high: Math.max(b.h, o, c), low: Math.min(b.l, o, c), close: c }); po = o; pc = c;
+      out.push({ time: b.t + OFF, open: o, high: Math.max(b.h, o, c), low: Math.min(b.l, o, c), close: c }); zjPaint(out[out.length - 1], b.t); po = o; pc = c;
     });
     return out;
   }
   return list.map((b) => {
-    const d = { time: b.t + OFF, open: b.o, high: b.h, low: b.l, close: b.c };
+    const d = { time: b.t + OFF, open: b.o, high: b.h, low: b.l, close: b.c }; zjPaint(d, b.t);
     if (selT != null && b.t > selT) { const c = b.c >= b.o ? 'rgba(38,166,154,0.28)' : 'rgba(239,83,80,0.28)'; d.color = d.wickColor = d.borderColor = c; }
     return d;
   });
@@ -332,6 +333,16 @@ function drawNews(ts, right, h) {
     ctx.fillStyle = '#fca5a5'; ctx.fillText(txt, lx, ly);
   }
 }
+function drawZj(ts, right) {
+  const sec = SnR.TF_SEC[S.tf] || 300, n = bars.length - 1;
+  const X = (t) => {
+    if (t >= bars[n].t) return ts.logicalToCoordinate(n + Math.round((t - bars[n].t) / sec));
+    if (t < bars[0].t) return -1e4;
+    let lo = 0, hi = n; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (bars[m].t <= t) lo = m; else hi = m - 1; }
+    return ts.logicalToCoordinate(lo);
+  };
+  try { window.ZJ.draw({ ctx, X, Y: (p) => cs.priceToCoordinate(p), right, tag, font: F, rgba, bars, tf: S.tf }); } catch (e) { console.warn('Zone Jurnal', e); }
+}
 function draw() {
   drawGrid();
   const w = cv.clientWidth, h = cv.clientHeight;
@@ -341,7 +352,8 @@ function draw() {
   const usedY = [];
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, right, h); ctx.clip();
   drawNews(ts, right, h);
-  if (res) { drawIndicator(ts, right, h); drawAiSetups(ts, right); }
+  if (window.ZJ) drawZj(ts, right);
+  if (res && S.snrOn) { drawIndicator(ts, right, h); drawAiSetups(ts, right); }
   if (window.Demo && !replay) {
     const X = (t) => { let lo = 0, hi = bars.length - 1; if (hi < 0 || t < bars[0].t) return null; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (bars[m].t <= t) lo = m; else hi = m - 1; } return ts.logicalToCoordinate(lo); };
     try { window.Demo.draw({ ctx, X, Y: (p) => cs.priceToCoordinate(p), right, tag }); } catch (e) { /* demo marks are optional */ }
@@ -676,12 +688,12 @@ $('ring').addEventListener('click', (e) => {
 for (const ev of ['pointerdown', 'touchstart', 'mousedown']) $('ring').addEventListener(ev, (e) => e.stopPropagation());
 let tapStart = null;
 $('chartArea').addEventListener('pointerdown', (e) => {
-  if ($('ring').contains(e.target) || e.target.closest('#fsBtn, #indOpen')) return;
+  if ($('ring').contains(e.target) || e.target.closest('#fsBtn, .lgB')) return;
   tapStart = { x: e.clientX, y: e.clientY, t: Date.now(), wasOpen: !!ringAt, blocked: !!drag || !!tool };
 }, { capture: true });
 $('chartArea').addEventListener('pointerup', (e) => {
   const s = tapStart; tapStart = null;
-  if (!s || s.blocked || cv.dataset.sel || $('ring').contains(e.target) || e.target.closest('#fsBtn, #indOpen')) return;
+  if (!s || s.blocked || cv.dataset.sel || $('ring').contains(e.target) || e.target.closest('#fsBtn, .lgB')) return;
   if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8 || Date.now() - s.t > 400) { if (s.wasOpen) closeRing(); return; }
   if (s.wasOpen) { closeRing(); return; }
   const r = $('chartArea').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -1226,9 +1238,9 @@ const connected = () => demo || S.src === 'binance' || (S.src === 'sifting' ? !!
 let demoBase = null;
 function demoBars(tf, count) {
   if (!demoBase) {
-    demoBase = []; let p = 4310, t = Math.floor(Date.now() / 60000) * 60 - 6000 * 60, sd = 7;
+    demoBase = []; let p = 4310, t = Math.floor(Date.now() / 60000) * 60 - 26000 * 60, sd = 7;
     const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
-    for (let i = 0; i < 6000; i++) { const o = p, c = o + (rnd() - 0.5) * 1.4 + Math.sin(i / 160) * 0.12; demoBase.push({ t: t + i * 60, o, h: Math.max(o, c) + rnd() * 0.6, l: Math.min(o, c) - rnd() * 0.6, c }); p = c; }
+    for (let i = 0; i < 26000; i++) { const o = p, c = o + (rnd() - 0.5) * 1.4 + Math.sin(i / 160) * 0.12; demoBase.push({ t: t + i * 60, o, h: Math.max(o, c) + rnd() * 0.6, l: Math.min(o, c) - rnd() * 0.6, c }); p = c; }
   }
   const sec = SnR.TF_SEC[tf], out = [];
   for (const b of demoBase) {
@@ -1353,17 +1365,24 @@ function renderSpeed() {
 
 // ---------- compute + render ----------
 const engSettings = () => ({ mode: S.mode, showRisk: +S.showRisk, acctBal: +S.acctBal, riskPct: +S.riskPct, maxOpen: +S.maxOpen, exitMode: S.exitMode, spreadUsd: +S.spreadUsd, nShow: +S.nShow, tlNum: +S.tlNum, tlExt: +S.tlExt, tlLook: +S.tlLook || 300, rec: true });
+// small SnR signal arrows (hidden together with SnR Gold)
+function snrMarks() {
+  if (!res) return;
+  const lastSig = res.signals[res.signals.length - 1];
+  cs.setMarkers(!S.snrOn ? [] : res.signals.slice(-150).map((s) => (s === lastSig ? {
+    time: s.t + OFF, position: s.side === 1 ? 'belowBar' : 'aboveBar', shape: s.side === 1 ? 'arrowUp' : 'arrowDown', size: 1.4,
+    color: s.side === 1 ? TV.teal : TV.red, text: (s.side === 1 ? 'BUY' : 'SELL') + (s.lim ? ' LIMIT' : '') + ' | ' + s.risk + ' risk',
+  } : { time: s.t + OFF, position: s.side === 1 ? 'belowBar' : 'aboveBar', shape: s.side === 1 ? 'arrowUp' : 'arrowDown', size: 0.6, color: s.side === 1 ? TV.teal : TV.red })));
+}
 function compute(initial) {
   const closed = bars.filter((b) => b.done !== false);
   lastClosedT = closed.length ? closed[closed.length - 1].t : 0;
   res = SnR.run(closed, S.tf, htf, engSettings());
+  if (window.ZJ) window.ZJ.compute();
   cs.setData(seriesData(bars));
+  emaS.applyOptions({ visible: S.snrOn });
   emaS.setData(closed.map((b, i) => (isNaN(res.ema[i]) ? null : { time: b.t + OFF, value: res.ema[i] })).filter(Boolean));
-  const lastSig = res.signals[res.signals.length - 1];
-  cs.setMarkers([] && res.signals.slice(-150).map((s) => (s === lastSig ? {
-    time: s.t + OFF, position: s.side === 1 ? 'belowBar' : 'aboveBar', shape: s.side === 1 ? 'arrowUp' : 'arrowDown', size: 1.4,
-    color: s.side === 1 ? TV.teal : TV.red, text: (s.side === 1 ? 'BUY' : 'SELL') + (s.lim ? ' LIMIT' : '') + ' | ' + s.risk + ' risk',
-  } : { time: s.t + OFF, position: s.side === 1 ? 'belowBar' : 'aboveBar', shape: s.side === 1 ? 'arrowUp' : 'arrowDown', size: 0.6, color: s.side === 1 ? TV.teal : TV.red })));
+  snrMarks();
   for (const pl of priceLines) cs.removePriceLine(pl);
   priceLines = [];
   // alerts: only signals on the newest closed bar, after the first load
@@ -1389,6 +1408,7 @@ function updateLive() {
   $('lgPrice').textContent = fmt(b.c) + '  ' + (d >= 0 ? '+' : '') + d.toFixed(2) + ' (' + (d >= 0 ? '+' : '') + pc.toFixed(2) + '%)';
   $('lgPrice').style.color = d >= 0 ? TV.teal : TV.red;
   draw();
+  if (window.ZJ && !replay) window.ZJ.tick();
   if (window.Demo && !replay) window.Demo.onPrice();
 }
 
@@ -1458,14 +1478,16 @@ function beep() {
   } catch (e) {}
 }
 function alertSignal(s) {
-  const txt = `${s.side === 1 ? 'BUY' : 'SELL'}${s.lim ? ' LIMIT' : ''} XAUUSD ${S.tf} · ${s.risk} · Entry ${fmt(s.en)} SL ${fmt(s.sl)} TP1 ${fmt(s.tp1)}`;
+  notify(`${s.side === 1 ? 'BUY' : 'SELL'}${s.lim ? ' LIMIT' : ''} XAUUSD ${S.tf} · ${s.risk} · Entry ${fmt(s.en)} SL ${fmt(s.sl)} TP1 ${fmt(s.tp1)}`, s.side === 1 ? '#1f8f84' : '#c0392b', 'snr-' + s.t);
+}
+function notify(txt, color, tagId) {
   const b = $('banner');
-  b.textContent = txt; b.style.background = s.side === 1 ? '#1f8f84' : '#c0392b'; b.style.display = 'block';
+  b.textContent = txt; b.style.background = color; b.style.display = 'block';
   setTimeout(() => (b.style.display = 'none'), 12000);
   if (!S.notif) return;
   beep();
   if ('serviceWorker' in navigator && window.Notification && Notification.permission === 'granted') {
-    navigator.serviceWorker.ready.then((r) => r.showNotification('SnR XAUUSD signal', { body: txt, tag: 'snr-' + s.t })).catch(() => {});
+    navigator.serviceWorker.ready.then((r) => r.showNotification('SnR XAUUSD signal', { body: txt, tag: tagId })).catch(() => {});
   }
 }
 $('notif').checked = !!S.notif;
@@ -1488,7 +1510,7 @@ $('chartType').addEventListener('change', (e) => {
 });
 $('mode').value = S.mode;
 $('mode').addEventListener('change', (e) => { S.mode = e.target.value; save(); loadAll(); });
-for (const ev of ['pointerdown', 'pointerup', 'touchstart', 'mousedown']) $('indOpen').addEventListener(ev, (e) => e.stopPropagation());
+for (const id of ['indOpen', 'snrEye', 'zjOpen', 'zjEye']) for (const ev of ['pointerdown', 'pointerup', 'touchstart', 'mousedown']) $(id).addEventListener(ev, (e) => e.stopPropagation());
 
 const IND_DEF = { mode: 'Scalping', showRisk: 2, acctBal: 1000, riskPct: 1, maxOpen: 5, exitMode: 'High win rate', spreadUsd: 0.3, nShow: 2, tables: false, tlNum: 3, tlExt: 30, tlLook: 300, shZones: true, shSR: true, shTL: true, shLines: true };
 function fillInd() {
@@ -1518,6 +1540,9 @@ $('indDefaults').addEventListener('click', () => {
   const keep = Object.assign({}, S); Object.assign(S, IND_DEF, { mode: S.mode }); fillInd(); Object.assign(S, keep);
 });
 $('indOpen').addEventListener('click', openInd);
+function snrEye() { $('snrEye').classList.toggle('off', !S.snrOn); $('snrEye').setAttribute('aria-pressed', String(S.snrOn)); }
+$('snrEye').addEventListener('click', () => { S.snrOn = !S.snrOn; save(); snrEye(); snrMarks(); emaS.applyOptions({ visible: S.snrOn }); draw(); });
+snrEye();
 $('indBtn').addEventListener('click', openInd);
 function openSettings() {
   $('sToken').value = token; $('sEnv').value = S.env; $('sProxy').value = S.proxy; $('sBg').value = S.bg; $('sTheme').value = S.theme; $('sSrc').value = S.src; $('cId').value = cap.id; $('cKey').value = cap.key; $('cPw').value = cap.pw; $('tCid').value = ct.cid; $('tSec').value = ct.sec; $('tTok').value = ct.tok; $('sfKey').value = sft.key; $('sfProxy').value = sft.proxy || ''; $('sfOut').innerHTML = ''; showSrc();
@@ -1557,7 +1582,10 @@ window.APP = {
   get spread() { return S.src === 'sifting' && Date.now() - liveSprAt < 30e3 ? liveSpr : null; },
   get closedBars() { return bars.filter((b) => b.done !== false); },
   get view() { return bars; },
+  tMy, notify,
   redraw: () => requestAnimationFrame(draw),
+  // recolour and redraw without running the SnR engine again (Zone Jurnal has new data or settings)
+  refresh() { if (!bars.length) return; if (window.ZJ) window.ZJ.compute(); cs.setData(seriesData(bars)); requestAnimationFrame(draw); },
   snapshot() {
     try {
       const c = chart.takeScreenshot(), g = c.getContext('2d');

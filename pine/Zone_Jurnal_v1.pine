@@ -1,0 +1,487 @@
+//@version=5
+// Zone Jurnal v1 (DALAM UJIAN) - XAUUSD, chart M5 atau M1.
+// Zone H1: Swing (kuning), FVG (biru), Fibo 61.8-78.6 (ungu). Markah 1/3, 2/3, 3/3 = berapa jenis zone bertindih.
+// Confirmation (C): selepas harga masuk zone, candle M5 tutup melepasi high (BUY) atau low (SELL) 6 candle sebelumnya.
+//   Aktif walaupun satu zone sahaja. Candle putih = dalam zone, tunggu. Hijau terang = BUY confirm. Pink = SELL confirm.
+//   Pada chart M1, candle M1 juga bertukar warna sebagai tanda awal. Tanda awal M1 belum diuji.
+// Semua kiraan guna candle yang sudah tutup, jadi tanda tidak hilang balik (tiada repaint).
+// Saiz zone dan SL ikut harga gold: 1 unit = harga / 1500 (pada harga 1500, SL 25 pips di luar zone).
+// Belum terbukti untung. Untuk belajar dan demo sahaja, bukan nasihat kewangan.
+indicator("Zone Jurnal v1 (dalam ujian)", shorttitle="Zone Jurnal", overlay=true, max_boxes_count=100, max_labels_count=300, max_lines_count=50)
+
+// ============================ SETTINGS ====================================
+gZ = "Zone"
+useSw   = input.bool(true, "Zone Swing", group=gZ, inline="a")
+colSw   = input.color(#ffb52e, "", group=gZ, inline="a")
+useFv   = input.bool(true, "Zone FVG", group=gZ, inline="b")
+colFv   = input.color(#3d9bff, "", group=gZ, inline="b")
+useFi   = input.bool(true, "Zone Fibo 61.8-78.6", group=gZ, inline="c")
+colFi   = input.color(#b57bff, "", group=gZ, inline="c")
+nShow   = input.int(3, "Zone ditunjuk setiap arah (paling dekat)", minval=1, maxval=20, group=gZ)
+
+gC = "Confirmation"
+minSc   = input.int(1, "Markah minimum untuk confirm (1 = satu zone pun boleh)", minval=1, maxval=3, group=gC)
+useTr   = input.bool(true, "Ikut trend H1 sahaja", group=gC, tooltip="Tanpa trend, tanda lebih kerap tetapi lebih lemah dalam ujian.")
+colBuy  = input.color(#c8ff3d, "Candle BUY confirm", group=gC)
+colSell = input.color(#ff4fd8, "Candle SELL confirm", group=gC)
+colWait = input.color(#ffffff, "Candle dalam zone (tunggu)", group=gC)
+useM1   = input.bool(true, "Tanda awal pada chart M1", group=gC)
+
+gR = "Rekod dan risiko"
+exitM   = input.string("TP sama jauh dengan SL", "Cara tutup", options=["TP sama jauh dengan SL", "Separuh di +30 pips, baki SL ke entry"], group=gR)
+spPip   = input.float(2.5, "Spread (pips)", minval=0, step=0.5, group=gR)
+lot     = input.float(0.01, "Lot", minval=0.01, step=0.01, group=gR)
+bal     = input.float(100, "Baki akaun ($)", minval=1, group=gR)
+showTb  = input.bool(true, "Tunjuk panel", group=gR)
+
+PIP  = 0.1
+LIFE = 1440   // zone kekal 5 hari dagangan (candle M5)
+half = exitM != "TP sama jauh dengan SL"
+sp   = spPip * PIP
+
+// Berapa jenis zone bertindih dengan zone k (termasuk dirinya)
+f_score(int[] K, int[] D, float[] N, float[] F, int[] B, float[] U, int k, int now) =>
+    s = array.get(D, k)
+    u = array.get(U, k)
+    lo = math.min(array.get(N, k), array.get(F, k)) - 0.5 * u
+    hi = math.max(array.get(N, k), array.get(F, k)) + 0.5 * u
+    bool h1 = false
+    bool h2 = false
+    bool h3 = false
+    for i = 0 to array.size(K) - 1
+        if array.get(D, i) == s and now - array.get(B, i) <= LIFE
+            a = math.min(array.get(N, i), array.get(F, i))
+            b = math.max(array.get(N, i), array.get(F, i))
+            if i == k or (b >= lo and a <= hi)
+                t = array.get(K, i)
+                h1 := h1 or t == 1
+                h2 := h2 or t == 2
+                h3 := h3 or t == 3
+    (h1 ? 1 : 0) + (h2 ? 1 : 0) + (h3 ? 1 : 0)
+
+// Enjin M5. Setiap bar hanya memproses bar sebelumnya ([1]) yang sudah tutup.
+engine() =>
+    var int[]   zK = array.new_int()     // 1 swing, 2 FVG, 3 Fibo
+    var int[]   zD = array.new_int()     // 1 BUY, -1 SELL
+    var float[] zN = array.new_float()   // tepi dekat
+    var float[] zF = array.new_float()   // tepi jauh
+    var int[]   zB = array.new_int()     // bar dicipta
+    var int[]   zT = array.new_int()     // masa mula kotak
+    var float[] zU = array.new_float()   // unit saiz
+    var int[]   zS = array.new_int()     // 0 baru, 1 disentuh, 2 selesai
+    var int[]   zE = array.new_int()     // bar disentuh
+    var int[]   zI = array.new_int()     // id
+    var int[]   zC = array.new_int()     // markah semasa disentuh
+    var int nextId = 0
+    // candle H1 dibina dari M5
+    var float[] hH = array.new_float()
+    var float[] hL = array.new_float()
+    var float[] hBH = array.new_float()  // badan candle M5 yang buat high
+    var float[] hBL = array.new_float()
+    var int[]   hT = array.new_int()
+    var float cH = na
+    var float cL = na
+    var float cBH = na
+    var float cBL = na
+    var int   cT = na
+    var float pC = na
+    var float atr = na
+    var int   nH = 0
+    var float lastHi = na
+    var int   lastHiN = na
+    var int   lastHiT = na
+    var float lastLo = na
+    var int   lastLoN = na
+    var int   lastLoT = na
+    var float ema = na
+    // trade ujian
+    var int   tD = 0
+    var float tE = na
+    var float tSL = na
+    var float tTP = na
+    var float tR = na
+    var float tU = na
+    var int   tB = na
+    var int   tSc = 0
+    var bool  tHalf = false
+    var float lastRes = na
+    var int[]   stN = array.new_int(4, 0)
+    var int[]   stW = array.new_int(4, 0)
+    var float[] stP = array.new_float(4, 0.0)
+
+    int   gD = 0
+    int   gSc = 0
+    int   gK = 0
+    float gN = na
+    float gF = na
+    int   gT = na
+    float gU = na
+    int   xD = 0
+    int   wait = 0
+    p = bar_index - 1
+    emaPrev = ema
+    if p >= 0
+        o1 = open[1]
+        h1 = high[1]
+        l1 = low[1]
+        c1 = close[1]
+        // ---- 1. trade ujian pada bar p ----
+        if tD != 0
+            xe = tD > 0 ? 0.0 : sp
+            L = (tD > 0 ? l1 : -h1) - xe
+            H = (tD > 0 ? h1 : -l1) - xe
+            float res = na
+            if L <= tSL
+                res := tHalf ? 0.5 * 3.0 : tSL - tE
+            else if H >= tTP
+                res := tHalf ? 0.5 * 3.0 + 0.5 * (tTP - tE) : half ? 0.5 * math.min(3.0, tR) + 0.5 * (tTP - tE) : tTP - tE
+            else if half and not tHalf and H >= tE + 3.0
+                tHalf := true
+                tSL := tE
+                if L <= tSL
+                    res := 0.5 * 3.0
+            if na(res) and p - tB >= 2880
+                res := (tHalf ? 0.5 * 3.0 : 0.0) + (tHalf ? 0.5 : 1.0) * (c1 * tD - xe - tE)
+            if not na(res)
+                array.set(stN, tSc, array.get(stN, tSc) + 1)
+                array.set(stW, tSc, array.get(stW, tSc) + (res > 0 ? 1 : 0))
+                array.set(stP, tSc, array.get(stP, tSc) + res / PIP)
+                lastRes := res / PIP
+                tD := 0
+        // ---- 2. zone disentuh, confirm, pecah ----
+        n = array.size(zK)
+        if n > 0
+            mxH = p >= 6 ? math.max(high[2], high[3], high[4], high[5], high[6], high[7]) : na
+            mnL = p >= 6 ? math.min(low[2], low[3], low[4], low[5], low[6], low[7]) : na
+            for i = 0 to n - 1
+                if array.get(zS, i) == 0 and p > array.get(zB, i)
+                    s = array.get(zD, i)
+                    if (s > 0 ? l1 + sp : -h1) <= array.get(zN, i) * s
+                        up = close[2] > emaPrev ? 1 : close[2] < emaPrev ? -1 : 0
+                        ok = p > 2400 and (not useTr or up == s)
+                        array.set(zS, i, ok ? 1 : 2)
+                        array.set(zE, i, ok ? p : 0)
+                        array.set(zC, i, f_score(zK, zD, zN, zF, zB, zU, i, p))
+            for i = n - 1 to 0
+                s = array.get(zD, i)
+                u = array.get(zU, i)
+                nr = array.get(zN, i) * s
+                fr = array.get(zF, i) * s
+                L = s > 0 ? l1 : -h1
+                H = s > 0 ? h1 : -l1
+                C = c1 * s
+                dead = L <= fr - 2.5 * u
+                if array.get(zS, i) == 1
+                    en = array.get(zE, i)
+                    if dead or (p > en and H >= nr + 3.0 * u) or C >= nr + 3.0 * u or p - en >= LIFE
+                        array.set(zS, i, 2)
+                    else
+                        if L <= nr
+                            wait := s
+                        if C > (s > 0 ? mxH : -mnL) and C > nr
+                            array.set(zS, i, 2)
+                            sc = array.get(zC, i)
+                            if sc >= minSc and (sc > gSc or (sc == gSc and array.get(zK, i) < gK))
+                                gD := s
+                                gSc := sc
+                                gK := array.get(zK, i)
+                                gN := array.get(zN, i)
+                                gF := array.get(zF, i)
+                                gT := array.get(zT, i)
+                                gU := u
+                if C < fr and close[2] * s >= fr and array.get(zE, i) > 0
+                    xD := s
+                if p > array.get(zB, i) and (dead or (array.get(zS, i) != 1 and p - array.get(zB, i) > LIFE))
+                    array.remove(zK, i)
+                    array.remove(zD, i)
+                    array.remove(zN, i)
+                    array.remove(zF, i)
+                    array.remove(zB, i)
+                    array.remove(zT, i)
+                    array.remove(zU, i)
+                    array.remove(zS, i)
+                    array.remove(zE, i)
+                    array.remove(zI, i)
+                    array.remove(zC, i)
+        // ---- 3. entry ujian pada harga buka bar sekarang ----
+        if gD != 0 and tD == 0
+            e = open * gD + (gD > 0 ? sp : 0.0)
+            slv = gF * gD - 2.5 * gU
+            if e - slv >= 0.5 * gU
+                tD := gD
+                tE := e
+                tSL := slv
+                tR := e - slv
+                tTP := e + tR
+                tU := gU
+                tB := p + 1
+                tSc := gSc
+                tHalf := false
+        // ---- 4. trend dan candle H1 ----
+        ema := na(ema) ? c1 : ema + (c1 - ema) * 2 / 2401
+        if na(cH)
+            cH := h1
+            cL := l1
+            cBH := math.max(o1, c1)
+            cBL := math.min(o1, c1)
+            cT := time[1]
+        else
+            if h1 > cH
+                cH := h1
+                cBH := math.max(o1, c1)
+            if l1 < cL
+                cL := l1
+                cBL := math.min(o1, c1)
+        if math.floor(time / 3600000) != math.floor(time[1] / 3600000)
+            u = c1 / 1500
+            pcv = na(pC) ? c1 : pC
+            trv = math.max(cH, pcv) - math.min(cL, pcv)
+            atrPrev = atr
+            atr := na(atr) ? trv : atr + (trv - atr) / 14
+            pC := c1
+            nH += 1
+            array.push(hH, cH)
+            array.push(hL, cL)
+            array.push(hBH, cBH)
+            array.push(hBL, cBL)
+            array.push(hT, cT)
+            cH := na
+            if array.size(hH) > 7
+                array.shift(hH)
+                array.shift(hL)
+                array.shift(hBH)
+                array.shift(hBL)
+                array.shift(hT)
+            if array.size(hH) == 7
+                // calon zone: jenis, arah, dekat, jauh, masa
+                int[]   nK = array.new_int()
+                int[]   nD = array.new_int()
+                float[] nN = array.new_float()
+                float[] nF = array.new_float()
+                int[]   nT = array.new_int()
+                // Swing: high/low H1 dengan 2 candle setiap sisi, zone dari badan ke hujung sumbu candle M5
+                bool sH = true
+                bool sL = true
+                for j = 2 to 6
+                    sH := sH and array.get(hH, 4) >= array.get(hH, j)
+                    sL := sL and array.get(hL, 4) <= array.get(hL, j)
+                if useSw and sH
+                    array.push(nK, 1)
+                    array.push(nD, -1)
+                    array.push(nN, array.get(hBH, 4))
+                    array.push(nF, array.get(hH, 4))
+                    array.push(nT, array.get(hT, 4))
+                if useSw and sL
+                    array.push(nK, 1)
+                    array.push(nD, 1)
+                    array.push(nN, array.get(hBL, 4))
+                    array.push(nF, array.get(hL, 4))
+                    array.push(nT, array.get(hT, 4))
+                // FVG H1
+                if useFv and array.get(hL, 6) - array.get(hH, 4) >= u
+                    array.push(nK, 2)
+                    array.push(nD, 1)
+                    array.push(nN, array.get(hL, 6))
+                    array.push(nF, array.get(hH, 4))
+                    array.push(nT, array.get(hT, 4))
+                if useFv and array.get(hL, 4) - array.get(hH, 6) >= u
+                    array.push(nK, 2)
+                    array.push(nD, -1)
+                    array.push(nN, array.get(hH, 6))
+                    array.push(nF, array.get(hL, 4))
+                    array.push(nT, array.get(hT, 4))
+                // Fibo: swing 3 candle setiap sisi, gerakan sekurang-kurangnya 3 ATR
+                bool pH = true
+                bool pL = true
+                for j = 0 to 6
+                    pH := pH and array.get(hH, 3) >= array.get(hH, j)
+                    pL := pL and array.get(hL, 3) <= array.get(hL, j)
+                j3 = nH - 3
+                if pH
+                    ex = array.get(hH, 3)
+                    if useFi and not na(lastLo) and nH > 30
+                        r = ex - lastLo
+                        if lastLoN < j3 and r >= 3 * atrPrev
+                            array.push(nK, 3)
+                            array.push(nD, 1)
+                            array.push(nN, ex - 0.618 * r)
+                            array.push(nF, ex - 0.786 * r)
+                            array.push(nT, lastLoT)
+                    lastHi := ex
+                    lastHiN := j3
+                    lastHiT := array.get(hT, 3)
+                if pL
+                    ex = array.get(hL, 3)
+                    if useFi and not na(lastHi) and nH > 30
+                        r = lastHi - ex
+                        if lastHiN < j3 and r >= 3 * atrPrev
+                            array.push(nK, 3)
+                            array.push(nD, -1)
+                            array.push(nN, ex + 0.618 * r)
+                            array.push(nF, ex + 0.786 * r)
+                            array.push(nT, lastHiT)
+                    lastLo := ex
+                    lastLoN := j3
+                    lastLoT := array.get(hT, 3)
+                m = array.size(nK)
+                if m > 0
+                    for j = 0 to m - 1
+                        s = array.get(nD, j)
+                        k = array.get(nK, j)
+                        fr = array.get(nF, j)
+                        float nr = array.get(nN, j)
+                        if math.abs(nr - fr) < u
+                            nr := k == 1 ? fr + s * u : nr
+                        if math.abs(nr - fr) < u and k != 1
+                            array.set(nF, j, nr - s * u)
+                        wd = math.abs(nr - array.get(nF, j))
+                        outside = c1 * s >= nr * s + (s > 0 ? sp : 0.0) + 0.5 * u
+                        if wd <= 6 * u + 0.000001 and (k != 1 or (c1 - nr) * s > 0)
+                            nextId += 1
+                            array.push(zK, k)
+                            array.push(zD, s)
+                            array.push(zN, nr)
+                            array.push(zF, array.get(nF, j))
+                            array.push(zB, p)
+                            array.push(zT, array.get(nT, j))
+                            array.push(zU, u)
+                            array.push(zS, outside ? 0 : 2)
+                            array.push(zE, 0)
+                            array.push(zI, nextId)
+                            array.push(zC, 0)
+    trend = na(ema) ? 0 : close[1] > ema ? 1 : -1
+    [gD, gSc, gN, gF, gT, gU, xD, wait, trend, tD, tE, tSL, tTP, tR, tHalf, lastRes, array.copy(stN), array.copy(stW), array.copy(stP), array.copy(zK), array.copy(zD), array.copy(zN), array.copy(zF), array.copy(zT), array.copy(zU), array.copy(zS), array.copy(zI), array.copy(zB), p]
+
+// Enjin hanya guna data candle yang sudah tutup ([1]) dan harga buka, jadi lookahead_on di sini tidak melihat masa depan.
+[gD, gSc, gN, gF, gT, gU, xD, wait, trend, tD, tE, tSL, tTP, tR, tHalf, lastRes, stN, stW, stP, zK, zD, zN, zF, zT, zU, zS, zI, zB, eP] = request.security(syminfo.tickerid, "5", engine(), lookahead=barmerge.lookahead_on)
+
+isM5 = timeframe.period == "5"
+isM1 = timeframe.period == "1"
+newM5 = ta.change(time("5")) != 0
+sig  = (isM5 or (isM1 and newM5)) ? gD : 0
+brk  = (isM5 or (isM1 and newM5)) ? xD : 0
+
+// ============================ TANDA AWAL M1 ===============================
+var int[] idT = array.new_int()   // zone disentuh pada M1
+var int[] idC = array.new_int()   // zone sudah confirm pada M1
+int m1Sig = 0
+int m1Sc = 0
+int m1Wait = 0
+if isM1 and useM1 and bar_index > 10 and not na(eP) and array.size(zK) > 0
+    mxH = math.max(high[2], high[3], high[4], high[5], high[6], high[7])
+    mnL = math.min(low[2], low[3], low[4], low[5], low[6], low[7])
+    for i = 0 to array.size(zK) - 1
+        s = array.get(zD, i)
+        if array.get(zS, i) < 2 and (not useTr or trend == s)
+            id = array.get(zI, i)
+            inZ = (s > 0 ? low[1] + sp : -high[1]) <= array.get(zN, i) * s
+            if inZ and not array.includes(idT, id)
+                array.push(idT, id)
+            if array.includes(idT, id) and not array.includes(idC, id)
+                if inZ
+                    m1Wait := s
+                if close[1] * s > (s > 0 ? mxH : -mnL) and close[1] * s > array.get(zN, i) * s
+                    array.push(idC, id)
+                    sc = f_score(zK, zD, zN, zF, zB, zU, i, eP)
+                    if sc >= minSc and sc > m1Sc
+                        m1Sig := s
+                        m1Sc := sc
+    if array.size(idT) > 200
+        array.shift(idT)
+    if array.size(idC) > 200
+        array.shift(idC)
+
+// ============================ WARNA CANDLE ================================
+cSig  = sig != 0 ? sig : m1Sig
+cWait = isM5 ? wait : m1Wait
+barcolor(cSig > 0 ? colBuy : cSig < 0 ? colSell : cWait != 0 ? colWait : na, offset=-1, title="Confirm")
+
+// ============================ LABEL =======================================
+if sig != 0
+    t = (sig > 0 ? "BUY" : "SELL") + " C ✓ " + str.tostring(gSc) + "/3"
+    label.new(bar_index - 1, sig > 0 ? low[1] : high[1], t, style=sig > 0 ? label.style_label_up : label.style_label_down, color=sig > 0 ? colBuy : colSell, textcolor=#0d1016, size=size.small)
+    alert("Zone Jurnal " + syminfo.ticker + ": " + t + " M5 (dalam ujian)", alert.freq_once_per_bar)
+else if m1Sig != 0
+    label.new(bar_index - 1, m1Sig > 0 ? low[1] : high[1], "M1 " + str.tostring(m1Sc) + "/3", style=m1Sig > 0 ? label.style_label_up : label.style_label_down, color=color.new(m1Sig > 0 ? colBuy : colSell, 50), textcolor=color.white, size=size.tiny)
+if brk != 0
+    label.new(bar_index - 1, brk > 0 ? low[1] : high[1], "X", style=brk > 0 ? label.style_label_up : label.style_label_down, color=color.new(#ff8a80, 20), textcolor=#0d1016, size=size.tiny)
+
+// ============================ KOTAK ZONE DAN GARIS TRADE ==================
+var box[] bx = array.new_box()
+var line[] ln = array.new_line()
+var label[] lb = array.new_label()
+f_line(float y, color c, string t) =>
+    array.push(ln, line.new(bar_index, y, bar_index + 12, y, color=c, width=2))
+    array.push(lb, label.new(bar_index + 12, y, t, style=label.style_label_left, color=color.new(c, 100), textcolor=c, size=size.small))
+if barstate.islast and (isM5 or isM1)
+    while array.size(bx) > 0
+        box.delete(array.pop(bx))
+    while array.size(ln) > 0
+        line.delete(array.pop(ln))
+    while array.size(lb) > 0
+        label.delete(array.pop(lb))
+    n = array.size(zK)
+    if n > 0
+        for side = -1 to 1
+            if side != 0
+                float[] dist = array.new_float()
+                int[] idx = array.new_int()
+                for i = 0 to n - 1
+                    if array.get(zD, i) == side
+                        array.push(idx, i)
+                        array.push(dist, math.abs(close - array.get(zN, i)))
+                m = math.min(nShow, array.size(idx))
+                if m > 0
+                    ord = array.sort_indices(dist)
+                    for q = 0 to m - 1
+                        i = array.get(idx, array.get(ord, q))
+                        k = array.get(zK, i)
+                        c = k == 1 ? colSw : k == 2 ? colFv : colFi
+                        used = array.get(zS, i) == 2
+                        nm = (k == 1 ? "Swing" : k == 2 ? "FVG" : "Fibo") + (side > 0 ? " BUY " : " SELL ") + str.tostring(f_score(zK, zD, zN, zF, zB, zU, i, eP)) + "/3" + (used ? " (guna)" : "")
+                        top = math.max(array.get(zN, i), array.get(zF, i))
+                        bot = math.min(array.get(zN, i), array.get(zF, i))
+                        array.push(bx, box.new(array.get(zT, i), top, time + 15 * 60000 * (isM5 ? 5 : 1), bot, xloc=xloc.bar_time, border_color=color.new(c, used ? 60 : 0), bgcolor=color.new(c, used ? 93 : 82), text=nm, text_color=c, text_size=size.small, text_halign=k == 1 ? text.align_right : k == 2 ? text.align_center : text.align_left, text_valign=side > 0 ? text.align_bottom : text.align_top))
+    if tD != 0
+        f_line(tTP * tD, #26a69a, "TP " + str.tostring(tTP * tD, "0.00"))
+        if half
+            f_line((tE + 3.0) * tD, #8be08b, "+30 separuh")
+        f_line(tE * tD, #d7dbe3, "Entry " + str.tostring(tE * tD, "0.00"))
+        f_line(tSL * tD, #ef5350, "SL " + str.tostring(tSL * tD, "0.00"))
+
+// ============================ PANEL =======================================
+var table tb = table.new(position.top_right, 4, 10, bgcolor=color.new(#1a1f2b, 5), border_width=0, frame_color=#343b4c, frame_width=1)
+f_cell(int c, int r, string t, color k) =>
+    table.cell(tb, c, r, t, text_color=k, text_size=size.small, text_halign=c == 0 ? text.align_left : text.align_right)
+if showTb and barstate.islast
+    g = #b4bbc8
+    w = #e6e9ef
+    f_cell(0, 0, "Zone Jurnal", w)
+    f_cell(3, 0, "DALAM UJIAN", #e0a93b)
+    if not (isM5 or isM1)
+        f_cell(0, 1, "Tukar chart ke M5 atau M1", #ff8a80)
+    else
+        f_cell(0, 1, "Trend H1", g)
+        f_cell(3, 1, trend > 0 ? "Naik" : trend < 0 ? "Turun" : "-", trend > 0 ? #26a69a : #ef5350)
+        f_cell(0, 2, "Trade ujian", g)
+        f_cell(3, 2, tD > 0 ? "BUY terbuka" : tD < 0 ? "SELL terbuka" : "Tiada", w)
+        f_cell(0, 3, "SL", g)
+        f_cell(3, 3, tD != 0 ? str.tostring(tR / PIP, "0") + " pips" : "-", w)
+        usd = tR * 100 * lot
+        f_cell(0, 4, "Risiko lot " + str.tostring(lot), g)
+        f_cell(3, 4, tD != 0 ? "$" + str.tostring(usd, "0.00") + " (" + str.tostring(usd / bal * 100, "0") + "%)" : "-", tD != 0 and usd / bal > 0.02 ? #ffb86b : w)
+        f_cell(0, 5, "Rekod chart ini", g)
+        f_cell(1, 5, "Trade", g)
+        f_cell(2, 5, "Menang", g)
+        f_cell(3, 5, "Pips", g)
+        for s = 1 to 3
+            nT = array.get(stN, s)
+            f_cell(0, 5 + s, "Zone " + str.tostring(s) + "/3", w)
+            f_cell(1, 5 + s, str.tostring(nT), w)
+            f_cell(2, 5 + s, nT > 0 ? str.tostring(100.0 * array.get(stW, s) / nT, "0") + "%" : "-", w)
+            pp = array.get(stP, s)
+            f_cell(3, 5 + s, nT > 0 ? str.tostring(pp, "0") : "-", pp >= 0 ? #26a69a : #ef5350)
+
+plot(sig, "sig", display=display.none)
+plot(gSc, "skor", display=display.none)
+plot(gN, "tepi", display=display.none)

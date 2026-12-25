@@ -1,5 +1,6 @@
 //@version=5
-// Zone Jurnal v1.1 (DALAM UJIAN) - XAUUSD, chart M5 atau M1.
+// Zone Jurnal v1.2 (DALAM UJIAN) - XAUUSD, chart M5 atau M1.
+// v1.2: ringan pada H1. Zone, warna candle dan confirm hanya dikira pada chart M5 dan M1; timeframe lain lukis palang SnR sahaja.
 // v1.1: palang SnR (support hijau, resistance merah), sama macam palang kecil dalam apps dan SnR Gold. Keluar pada semua timeframe.
 //   Pada chart bawah H1, palang H1 juga dilukis: lebih tebal dan bertanda H1.
 // Zone H1: Swing (kuning), FVG (biru), Fibo 61.8-78.6 (ungu). Markah 1/3, 2/3, 3/3 = berapa jenis zone bertindih.
@@ -9,7 +10,7 @@
 // Semua kiraan guna candle yang sudah tutup, jadi tanda tidak hilang balik (tiada repaint).
 // Saiz zone dan SL ikut harga gold: 1 unit = harga / 1500 (pada harga 1500, SL 25 pips di luar zone).
 // Belum terbukti untung. Untuk belajar dan demo sahaja, bukan nasihat kewangan.
-indicator("Zone Jurnal v1.1 (dalam ujian)", shorttitle="Zone Jurnal", overlay=true, max_boxes_count=100, max_labels_count=300, max_lines_count=500)
+indicator("Zone Jurnal v1.2 (dalam ujian)", shorttitle="Zone Jurnal", overlay=true, max_boxes_count=100, max_labels_count=300, max_lines_count=500)
 
 // ============================ SETTINGS ====================================
 gZ = "Zone"
@@ -129,7 +130,7 @@ engine() =>
     int   wait = 0
     p = bar_index - 1
     emaPrev = ema
-    if p >= 0
+    if p >= 0 and timeframe.period == "5"   // chart lain: tiada kiraan zone, supaya tidak melebihi had masa TradingView
         o1 = open[1]
         h1 = high[1]
         l1 = low[1]
@@ -361,11 +362,13 @@ engine() =>
     trend = na(ema) ? 0 : close[1] > ema ? 1 : -1
     [gD, gSc, gN, gF, gT, gU, xD, wait, trend, tD, tE, tSL, tTP, tR, tHalf, lastRes, array.copy(stN), array.copy(stW), array.copy(stP), array.copy(zK), array.copy(zD), array.copy(zN), array.copy(zF), array.copy(zT), array.copy(zU), array.copy(zS), array.copy(zI), array.copy(zB), p]
 
-// Enjin hanya guna data candle yang sudah tutup ([1]) dan harga buka, jadi lookahead_on di sini tidak melihat masa depan.
-[gD, gSc, gN, gF, gT, gU, xD, wait, trend, tD, tE, tSL, tTP, tR, tHalf, lastRes, stN, stW, stP, zK, zD, zN, zF, zT, zU, zS, zI, zB, eP] = request.security(syminfo.tickerid, "5", engine(), lookahead=barmerge.lookahead_on)
-
 isM5 = timeframe.period == "5"
 isM1 = timeframe.period == "1"
+// Chart M5 dan M1 minta data M5 (9000 candle terakhir). Chart lain guna timeframe sendiri dan enjin tidak berjalan.
+tfE  = isM5 or isM1 ? "5" : timeframe.period
+// Enjin hanya guna data candle yang sudah tutup ([1]) dan harga buka, jadi lookahead_on di sini tidak melihat masa depan.
+[gD, gSc, gN, gF, gT, gU, xD, wait, trend, tD, tE, tSL, tTP, tR, tHalf, lastRes, stN, stW, stP, zK, zD, zN, zF, zT, zU, zS, zI, zB, eP] = request.security(syminfo.tickerid, tfE, engine(), lookahead=barmerge.lookahead_on, calc_bars_count=9000)
+
 newM5 = ta.change(time("5")) != 0
 sig  = (isM5 or (isM1 and newM5)) ? gD : 0
 brk  = (isM5 or (isM1 and newM5)) ? xD : 0
@@ -492,14 +495,12 @@ if barstate.islast and (isM5 or isM1)
 var table tb = table.new(position.top_right, 4, 10, bgcolor=color.new(#1a1f2b, 5), border_width=0, frame_color=#343b4c, frame_width=1)
 f_cell(int c, int r, string t, color k) =>
     table.cell(tb, c, r, t, text_color=k, text_size=size.small, text_halign=c == 0 ? text.align_left : text.align_right)
-if showTb and barstate.islast
+if showTb and (isM5 or isM1) and barstate.islast
     g = #b4bbc8
     w = #e6e9ef
     f_cell(0, 0, "Zone Jurnal", w)
     f_cell(3, 0, "DALAM UJIAN", #e0a93b)
-    if not (isM5 or isM1)
-        f_cell(0, 1, "Zone: tukar ke M5 atau M1", #ff8a80)
-    else
+    if isM5 or isM1
         f_cell(0, 1, "Trend H1", g)
         f_cell(3, 1, trend > 0 ? "Naik" : trend < 0 ? "Turun" : "-", trend > 0 ? #26a69a : #ef5350)
         f_cell(0, 2, "Trade ujian", g)

@@ -1,4 +1,4 @@
-// Zone Jurnal: JS port of pine/Zone_Jurnal_v1_1.pine (same rules, checked against it on real XAUUSD M5 candles).
+// Zone Jurnal: JS port of pine/Zone_Jurnal_v1_2.pine (same rules, checked against it on real XAUUSD M5 candles).
 // H1 zones built from M5 candles: Swing (yellow), FVG (blue), Fibo 61.8-78.6 (purple). Score n/3 = kinds of zone that overlap.
 // Confirm (C): after price enters a zone, an M5 candle closes beyond the high/low of the previous 6 candles.
 // Only closed candles are used, so marks do not disappear. IN TESTING: not proven profitable.

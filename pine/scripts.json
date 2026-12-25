@@ -3,11 +3,11 @@
   "scripts": [
     {
       "id": "zonejurnal1",
-      "name": "Zone Jurnal v1.1 (testing)",
-      "file": "Zone_Jurnal_v1_1.pine",
+      "name": "Zone Jurnal v1.2 (testing)",
+      "file": "Zone_Jurnal_v1_2.pine",
       "date": "2026-12-25",
       "tag": "Testing",
-      "note": "New in v1.1: SnR bars (support green, resistance red), the same small bars as in the app, on every timeframe; charts below H1 also show the H1 bars, thicker and marked H1. Chart M5 or M1. H1 zones in their own colours: Swing (yellow), FVG (blue), Fibo (purple), with a 1/3 to 3/3 overlap score. Candle turns white inside a zone, green for BUY confirm, pink for SELL confirm; one zone is enough. Keeps an open win/loss record. NOT proven: single zones lost in the 2004-2025 test, so demo only."
+      "note": "v1.2 fixes the TradingView time limit error on H1: zones, candle colours and confirms run on M5 and M1 only, other timeframes draw just the SnR bars. SnR bars (support green, resistance red), the same small bars as in the app, on every timeframe; charts below H1 also show the H1 bars, thicker and marked H1. Chart M5 or M1. H1 zones in their own colours: Swing (yellow), FVG (blue), Fibo (purple), with a 1/3 to 3/3 overlap score. Candle turns white inside a zone, green for BUY confirm, pink for SELL confirm; one zone is enough. Keeps an open win/loss record. NOT proven: single zones lost in the 2004-2025 test, so demo only."
     },
     {
       "id": "v11ai",

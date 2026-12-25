@@ -1,5 +1,8 @@
 //@version=5
-// Zone Jurnal v1.3 (DALAM UJIAN) - XAUUSD, chart M5 atau M1.
+// Zone Jurnal v1.4 (DALAM UJIAN) - XAUUSD, chart M5 atau M1.
+// v1.4: zone manual. Isi harga atas dan bawah dalam Settings (Pine tidak boleh baca kotak yang dilukis dengan tangan).
+//   Harga di atas zone = BUY, di bawah = SELL. Confirm: selepas sentuh zone, candle tutup di luar zone dan melepasi 6 candle sebelumnya.
+//   Breakout: candle H1 tutup di luar zone dengan badan lebih besar dari tangkai di sebelah breakout. Selepas itu arah zone bertukar.
 // v1.2-1.3: ringan pada H1. Zone, warna candle dan confirm hanya dikira pada chart M5 dan M1; timeframe lain lukis palang SnR sahaja.
 // v1.1: palang SnR (support hijau, resistance merah), sama macam palang kecil dalam apps dan SnR Gold. Keluar pada semua timeframe.
 //   Pada chart bawah H1, palang H1 juga dilukis: lebih tebal dan bertanda H1.
@@ -10,10 +13,23 @@
 // Semua kiraan guna candle yang sudah tutup, jadi tanda tidak hilang balik (tiada repaint).
 // Saiz zone dan SL ikut harga gold: 1 unit = harga / 1500 (pada harga 1500, SL 25 pips di luar zone).
 // Belum terbukti untung. Untuk belajar dan demo sahaja, bukan nasihat kewangan.
-indicator("Zone Jurnal v1.3 (dalam ujian)", shorttitle="Zone Jurnal 1.3", overlay=true, max_boxes_count=100, max_labels_count=300, max_lines_count=500)
+indicator("Zone Jurnal v1.4 (dalam ujian)", shorttitle="Zone Jurnal 1.4", overlay=true, max_boxes_count=100, max_labels_count=300, max_lines_count=500)
 
 // ============================ SETTINGS ====================================
-gZ = "Zone"
+gM = "Zone manual (isi harga, 0 = tutup)"
+m1A = input.float(0, "Zone 1: atas", minval=0, step=0.1, group=gM, inline="m1")
+m1B = input.float(0, "bawah", minval=0, step=0.1, group=gM, inline="m1")
+m2A = input.float(0, "Zone 2: atas", minval=0, step=0.1, group=gM, inline="m2")
+m2B = input.float(0, "bawah", minval=0, step=0.1, group=gM, inline="m2")
+m3A = input.float(0, "Zone 3: atas", minval=0, step=0.1, group=gM, inline="m3")
+m3B = input.float(0, "bawah", minval=0, step=0.1, group=gM, inline="m3")
+manD = input.int(3, "Kira berapa hari ke belakang", minval=1, maxval=30, group=gM)
+both = input.bool(false, "Tunjuk zone auto sekali", group=gM, tooltip="Bila ada zone manual, zone auto (Swing, FVG, Fibo) ditutup supaya chart tidak serabut.")
+colMan = input.color(#f5d142, "Warna zone manual", group=gM)
+hasMan  = (m1A > 0 and m1B > 0) or (m2A > 0 and m2B > 0) or (m3A > 0 and m3B > 0)
+runAuto = both or not hasMan
+
+gZ = "Zone auto"
 useSw   = input.bool(true, "Zone Swing", group=gZ, inline="a")
 colSw   = input.color(#ffb52e, "", group=gZ, inline="a")
 useFv   = input.bool(true, "Zone FVG", group=gZ, inline="b")
@@ -130,7 +146,7 @@ engine() =>
     int   wait = 0
     p = bar_index - 1
     emaPrev = ema
-    if p >= 0 and timeframe.period == "5"   // chart lain: tiada kiraan zone, supaya tidak melebihi had masa TradingView
+    if p >= 0 and runAuto and timeframe.period == "5"   // chart lain: tiada kiraan zone, supaya tidak melebihi had masa TradingView
         o1 = open[1]
         h1 = high[1]
         l1 = low[1]
@@ -365,7 +381,7 @@ engine() =>
 isM5 = timeframe.period == "5"
 isM1 = timeframe.period == "1"
 // Chart M5 dan M1 minta data M5 (6000 candle terakhir). Chart lain guna timeframe sendiri dan enjin tidak berjalan.
-tfE  = isM5 or isM1 ? "5" : timeframe.period
+tfE  = runAuto and (isM5 or isM1) ? "5" : timeframe.period
 // Enjin hanya guna data candle yang sudah tutup ([1]) dan harga buka, jadi lookahead_on di sini tidak melihat masa depan.
 [gD, gSc, gN, gF, gT, gU, xD, wait, trend, tD, tE, tSL, tTP, tR, tHalf, lastRes, stN, stW, stP, zK, zD, zN, zF, zT, zU, zS, zI, zB, eP] = request.security(syminfo.tickerid, tfE, engine(), lookahead=barmerge.lookahead_on, calc_bars_count=6000)
 
@@ -379,7 +395,7 @@ var int[] idC = array.new_int()   // zone sudah confirm pada M1
 int m1Sig = 0
 int m1Sc = 0
 int m1Wait = 0
-if isM1 and useM1 and bar_index > 10 and not na(eP) and array.size(zK) > 0
+if runAuto and isM1 and useM1 and bar_index > 10 and not na(eP) and array.size(zK) > 0
     mxH = math.max(high[2], high[3], high[4], high[5], high[6], high[7])
     mnL = math.min(low[2], low[3], low[4], low[5], low[6], low[7])
     for i = 0 to array.size(zK) - 1
@@ -403,9 +419,84 @@ if isM1 and useM1 and bar_index > 10 and not na(eP) and array.size(zK) > 0
     if array.size(idC) > 200
         array.shift(idC)
 
+// ============================ ZONE MANUAL =================================
+// Candle H1 terakhir yang sudah tutup, untuk breakout.
+[hO, hH, hL, hC] = request.security(syminfo.tickerid, "60", [open[1], high[1], low[1], close[1]], lookahead=barmerge.lookahead_on)
+newH1 = ta.change(time("60")) != 0 and timeframe.isintraday and timeframe.in_seconds() <= 3600
+manHi = math.max(high[2], high[3], high[4], high[5], high[6], high[7])
+manLo = math.min(low[2], low[3], low[4], low[5], low[6], low[7])
+manOn = bar_index > 10 and time >= last_bar_time - manD * 86400000
+// Pulangkan: arah zone (1 BUY, -1 SELL), confirm, dalam zone, breakout, status. Status: 0 tunggu sentuh, 1 tunggu confirm, 2 sudah confirm.
+f_man(float a, float b) =>
+    var int role = 0
+    var int st = 0
+    int cf = 0
+    int wt = 0
+    int bk = 0
+    if a > 0 and b > 0 and manOn
+        top = math.max(a, b)
+        bot = math.min(a, b)
+        u = close[1] / 1500
+        if role == 0
+            role := close[1] > top ? 1 : close[1] < bot ? -1 : 0
+        else
+            near = role > 0 ? top : -bot
+            H = role > 0 ? high[1] : -low[1]
+            L = role > 0 ? low[1] : -high[1]
+            C = close[1] * role
+            if st == 0 and L <= near
+                st := 1
+            if st == 1
+                if L <= near
+                    wt := role
+                if C > near and C > (role > 0 ? manHi : -manLo)
+                    cf := role
+                    st := 2
+                else if L > near and H >= near + 3 * u
+                    st := 0
+            else if st == 2 and L > near and H >= near + 3 * u
+                st := 0
+            // breakout H1: badan lebih besar dari tangkai di sebelah breakout
+            if newH1
+                far = role > 0 ? bot : -top
+                hc = hC * role
+                ho = hO * role
+                hl = role > 0 ? hL : -hH
+                if hc < far and hc < ho and ho - hc > hc - hl
+                    role := -role
+                    st := 0
+                    bk := role
+    [role, cf, wt, bk, st]
+[r1, c1m, w1, b1m, s1] = f_man(m1A, m1B)
+[r2, c2m, w2, b2m, s2] = f_man(m2A, m2B)
+[r3, c3m, w3, b3m, s3] = f_man(m3A, m3B)
+small5 = isM5 or isM1
+manSig  = not small5 ? 0 : c1m != 0 ? c1m : c2m != 0 ? c2m : c3m
+manWait = not small5 ? 0 : w1 != 0 ? w1 : w2 != 0 ? w2 : w3
+f_manLab(int z, int cf, int bk) =>
+    if cf != 0 and small5
+        t = (isM1 ? "M1 " : "") + (cf > 0 ? "BUY" : "SELL") + " C ✓ zone " + str.tostring(z)
+        label.new(bar_index - 1, cf > 0 ? low[1] : high[1], t, style=cf > 0 ? label.style_label_up : label.style_label_down, color=cf > 0 ? colBuy : colSell, textcolor=#0d1016, size=size.small)
+        alert("Zone Jurnal " + syminfo.ticker + ": " + t + " (dalam ujian)", alert.freq_once_per_bar)
+    if bk != 0
+        t = "Pecah " + str.tostring(z) + (bk > 0 ? " → BUY" : " → SELL")
+        label.new(bar_index - 1, bk > 0 ? high[1] : low[1], t, style=bk > 0 ? label.style_label_down : label.style_label_up, color=#ff9f43, textcolor=#0d1016, size=size.tiny)
+        alert("Zone Jurnal " + syminfo.ticker + ": " + t, alert.freq_once_per_bar)
+f_manLab(1, c1m, b1m)
+f_manLab(2, c2m, b2m)
+f_manLab(3, c3m, b3m)
+f_manBox(int z, float a, float b, int role) =>
+    var box q = na
+    if barstate.islast and a > 0 and b > 0
+        box.delete(q)
+        q := box.new(bar_index - math.min(bar_index, 150), math.max(a, b), bar_index + 12, math.min(a, b), border_color=colMan, bgcolor=color.new(colMan, 82), text="Zone " + str.tostring(z) + (role > 0 ? " BUY" : role < 0 ? " SELL" : ""), text_color=colMan, text_size=size.small, text_halign=text.align_right, text_valign=text.align_bottom)
+f_manBox(1, m1A, m1B, r1)
+f_manBox(2, m2A, m2B, r2)
+f_manBox(3, m3A, m3B, r3)
+
 // ============================ WARNA CANDLE ================================
-cSig  = sig != 0 ? sig : m1Sig
-cWait = isM5 ? wait : m1Wait
+cSig  = manSig != 0 ? manSig : sig != 0 ? sig : m1Sig
+cWait = manWait != 0 ? manWait : isM5 ? wait : m1Wait
 barcolor(cSig > 0 ? colBuy : cSig < 0 ? colSell : cWait != 0 ? colWait : na, offset=-1, title="Confirm")
 
 // ============================ LABEL =======================================
@@ -455,7 +546,7 @@ var label[] lb = array.new_label()
 f_line(float y, color c, string t) =>
     array.push(ln, line.new(bar_index, y, bar_index + 12, y, color=c, width=2))
     array.push(lb, label.new(bar_index + 12, y, t, style=label.style_label_left, color=color.new(c, 100), textcolor=c, size=size.small))
-if barstate.islast and (isM5 or isM1)
+if barstate.islast and runAuto and (isM5 or isM1)
     while array.size(bx) > 0
         box.delete(array.pop(bx))
     while array.size(ln) > 0
@@ -492,15 +583,19 @@ if barstate.islast and (isM5 or isM1)
         f_line(tSL * tD, #ef5350, "SL " + str.tostring(tSL * tD, "0.00"))
 
 // ============================ PANEL =======================================
-var table tb = table.new(position.top_right, 4, 10, bgcolor=color.new(#1a1f2b, 5), border_width=0, frame_color=#343b4c, frame_width=1)
+var table tb = table.new(position.top_right, 4, 14, bgcolor=color.new(#1a1f2b, 5), border_width=0, frame_color=#343b4c, frame_width=1)
 f_cell(int c, int r, string t, color k) =>
     table.cell(tb, c, r, t, text_color=k, text_size=size.small, text_halign=c == 0 ? text.align_left : text.align_right)
+f_manRow(int z, float a, float b, int role, int st) =>
+    if a > 0 and b > 0
+        f_cell(0, 9 + z, "Zone " + str.tostring(z) + (role > 0 ? " BUY" : role < 0 ? " SELL" : ""), colMan)
+        f_cell(3, 9 + z, role == 0 ? "price dalam zone" : st == 0 ? "tunggu sentuh" : st == 1 ? "tunggu confirm" : "confirm ✓", st == 2 ? (role > 0 ? colBuy : colSell) : #e6e9ef)
 if showTb and (isM5 or isM1) and barstate.islast
     g = #b4bbc8
     w = #e6e9ef
     f_cell(0, 0, "Zone Jurnal", w)
     f_cell(3, 0, "DALAM UJIAN", #e0a93b)
-    if isM5 or isM1
+    if runAuto
         f_cell(0, 1, "Trend H1", g)
         f_cell(3, 1, trend > 0 ? "Naik" : trend < 0 ? "Turun" : "-", trend > 0 ? #26a69a : #ef5350)
         f_cell(0, 2, "Trade ujian", g)
@@ -521,6 +616,9 @@ if showTb and (isM5 or isM1) and barstate.islast
             f_cell(2, 5 + s, nT > 0 ? str.tostring(100.0 * array.get(stW, s) / nT, "0") + "%" : "-", w)
             pp = array.get(stP, s)
             f_cell(3, 5 + s, nT > 0 ? str.tostring(pp, "0") : "-", pp >= 0 ? #26a69a : #ef5350)
+    f_manRow(1, m1A, m1B, r1, s1)
+    f_manRow(2, m2A, m2B, r2, s2)
+    f_manRow(3, m3A, m3B, r3, s3)
 
 plot(sig, "sig", display=display.none)
 plot(gSc, "skor", display=display.none)

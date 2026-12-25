@@ -1,6 +1,6 @@
 //@version=5
-// Zone Jurnal v1.2 (DALAM UJIAN) - XAUUSD, chart M5 atau M1.
-// v1.2: ringan pada H1. Zone, warna candle dan confirm hanya dikira pada chart M5 dan M1; timeframe lain lukis palang SnR sahaja.
+// Zone Jurnal v1.3 (DALAM UJIAN) - XAUUSD, chart M5 atau M1.
+// v1.2-1.3: ringan pada H1. Zone, warna candle dan confirm hanya dikira pada chart M5 dan M1; timeframe lain lukis palang SnR sahaja.
 // v1.1: palang SnR (support hijau, resistance merah), sama macam palang kecil dalam apps dan SnR Gold. Keluar pada semua timeframe.
 //   Pada chart bawah H1, palang H1 juga dilukis: lebih tebal dan bertanda H1.
 // Zone H1: Swing (kuning), FVG (biru), Fibo 61.8-78.6 (ungu). Markah 1/3, 2/3, 3/3 = berapa jenis zone bertindih.
@@ -10,7 +10,7 @@
 // Semua kiraan guna candle yang sudah tutup, jadi tanda tidak hilang balik (tiada repaint).
 // Saiz zone dan SL ikut harga gold: 1 unit = harga / 1500 (pada harga 1500, SL 25 pips di luar zone).
 // Belum terbukti untung. Untuk belajar dan demo sahaja, bukan nasihat kewangan.
-indicator("Zone Jurnal v1.2 (dalam ujian)", shorttitle="Zone Jurnal", overlay=true, max_boxes_count=100, max_labels_count=300, max_lines_count=500)
+indicator("Zone Jurnal v1.3 (dalam ujian)", shorttitle="Zone Jurnal 1.3", overlay=true, max_boxes_count=100, max_labels_count=300, max_lines_count=500)
 
 // ============================ SETTINGS ====================================
 gZ = "Zone"
@@ -364,10 +364,10 @@ engine() =>
 
 isM5 = timeframe.period == "5"
 isM1 = timeframe.period == "1"
-// Chart M5 dan M1 minta data M5 (9000 candle terakhir). Chart lain guna timeframe sendiri dan enjin tidak berjalan.
+// Chart M5 dan M1 minta data M5 (6000 candle terakhir). Chart lain guna timeframe sendiri dan enjin tidak berjalan.
 tfE  = isM5 or isM1 ? "5" : timeframe.period
 // Enjin hanya guna data candle yang sudah tutup ([1]) dan harga buka, jadi lookahead_on di sini tidak melihat masa depan.
-[gD, gSc, gN, gF, gT, gU, xD, wait, trend, tD, tE, tSL, tTP, tR, tHalf, lastRes, stN, stW, stP, zK, zD, zN, zF, zT, zU, zS, zI, zB, eP] = request.security(syminfo.tickerid, tfE, engine(), lookahead=barmerge.lookahead_on, calc_bars_count=9000)
+[gD, gSc, gN, gF, gT, gU, xD, wait, trend, tD, tE, tSL, tTP, tR, tHalf, lastRes, stN, stW, stP, zK, zD, zN, zF, zT, zU, zS, zI, zB, eP] = request.security(syminfo.tickerid, tfE, engine(), lookahead=barmerge.lookahead_on, calc_bars_count=6000)
 
 newM5 = ta.change(time("5")) != 0
 sig  = (isM5 or (isM1 and newM5)) ? gD : 0

@@ -1,5 +1,7 @@
 //@version=5
-// Zone Jurnal v1.7 (DALAM UJIAN) - XAUUSD, chart M5 atau M1.
+// Zone Jurnal v1.8 (DALAM UJIAN) - XAUUSD, chart M5 atau M1.
+// v1.8: zone M5 hanya ditanda kalau ada engulfing pada candle M5 paling tinggi (resistance) atau paling rendah (support).
+//   Engulfing: warna bertentangan, badan lebih besar dari badan sebelumnya, tutup melepasi open sebelumnya, ekor sebelah tutup tidak lebih dari badan.
 // v1.7: tanpa confirmation. Tanda BUY atau SELL keluar pada sentuhan pertama zone M5, searah dengan trend.
 //   Zone yang sudah disentuh sekali tidak dikira lagi, sehingga candle H1 breakout. Confirm lama boleh dihidupkan dalam settings.
 // v1.6: zone palang.
@@ -21,12 +23,14 @@
 // Semua kiraan guna candle yang sudah tutup, jadi tanda tidak hilang balik (tiada repaint).
 // Saiz zone dan SL ikut harga gold: 1 unit = harga / 1500 (pada harga 1500, SL 25 pips di luar zone).
 // Belum terbukti untung. Untuk belajar dan demo sahaja, bukan nasihat kewangan.
-indicator("Zone Jurnal v1.7 (dalam ujian)", shorttitle="Zone Jurnal 1.7", overlay=true, max_boxes_count=100, max_labels_count=300, max_lines_count=500)
+indicator("Zone Jurnal v1.8 (dalam ujian)", shorttitle="Zone Jurnal 1.8", overlay=true, max_boxes_count=100, max_labels_count=300, max_lines_count=500)
 
 // ============================ SETTINGS ====================================
 gP = "Zone palang H1 + M5"
 pzOn   = input.bool(true, "Tanda zone palang", group=gP)
 pzTr   = input.bool(true, "Ikut trend breakout H1 sahaja", group=gP)
+useE   = input.bool(true, "Zone M5 mesti ada engulfing", group=gP)
+ekM    = input.string("Tak lebih dari badan", "Ekor candle engulfing (sebelah tutup)", options=["Tak lebih dari badan", "Tak lebih dari separuh badan", "Tutup melepasi ekor candle sebelum", "Tak kira"], group=gP)
 useC   = input.bool(false, "Tunggu candle confirm", group=gP, tooltip="Tutup: tanda keluar bila price sentuh zone. Hidup: tunggu candle tutup di luar zone dan melepasi 6 candle sebelumnya.")
 pzN    = input.int(1, "Zone ditunjuk setiap arah (paling dekat)", minval=1, maxval=8, group=gP, tooltip="Zone yang sudah digunakan disembunyikan, kecuali yang terakhir keluar tanda.")
 shM    = input.string("Atas + bawah dicampur", "Breakout: badan mesti lebih besar dari shadow", options=["Atas + bawah dicampur", "Setiap satu"], group=gP)
@@ -548,41 +552,88 @@ if srH1 and small and ta.change(time("60")) != 0 and not na(hrT)
 
 // ============================ ZONE PALANG H1 + M5 ========================
 // Bagi setiap jam yang sudah tutup: candle M5 yang buat high tertinggi dan low terendah. Dikira pada data M5.
+// Rekod keluar lewat satu jam, supaya candle selepas high atau low itu sempat disemak untuk engulfing.
+f_eng(int d) =>
+    B = (close[1] - open[1]) * d
+    P = (open[2] - close[2]) * d
+    ek = d > 0 ? high[1] - close[1] : close[1] - low[1]
+    ok = ekM == "Tak lebih dari badan" ? ek <= B : ekM == "Tak lebih dari separuh badan" ? ek <= B / 2 : ekM == "Tak kira" ? true : d > 0 ? close[1] > high[2] : close[1] < low[2]
+    B > 0 and P > 0 and B > P and (close[1] - open[2]) * d > 0 and ok
 f_ext() =>
     var int   cT = na
     var float aH = na
     var float aL = na
     var float bH = na
     var float bL = na
+    var int   aE = 0      // 1 = ada engulfing
+    var int   bE = 0
+    var int   pT = na     // rekod jam sebelum
+    var float pAH = na
+    var float pAL = na
+    var float pBH = na
+    var float pBL = na
+    var int   pAE = 0
+    var int   pBE = 0
+    var bool  aJ = false  // candle tadi ialah candle paling tinggi / rendah
+    var bool  bJ = false
     int   oT = na
     float oAH = na
     float oAL = na
     float oBH = na
     float oBL = na
-    if bar_index > 0
+    int   oAE = 0
+    int   oBE = 0
+    if bar_index > 1
         hr = math.floor(time[1] / 3600000)
+        eD = f_eng(-1)
+        eU = f_eng(1)
         if na(cT) or hr != cT
+            pAE := aJ and eD ? 1 : pAE
+            pBE := bJ and eU ? 1 : pBE
             cT := hr
             aH := high[1]
             aL := low[1]
             bH := high[1]
             bL := low[1]
+            aE := eD ? 1 : 0
+            bE := eU ? 1 : 0
+            aJ := true
+            bJ := true
         else
             if high[1] > aH
                 aH := high[1]
                 aL := low[1]
+                aE := eD ? 1 : 0
+                aJ := true
+            else
+                aE := aJ and eD ? 1 : aE
+                aJ := false
             if low[1] < bL
                 bH := high[1]
                 bL := low[1]
+                bE := eU ? 1 : 0
+                bJ := true
+            else
+                bE := bJ and eU ? 1 : bE
+                bJ := false
         if math.floor(time / 3600000) != hr
-            oT := hr
-            oAH := aH
-            oAL := aL
-            oBH := bH
-            oBL := bL
-    [oT, oAH, oAL, oBH, oBL]
+            oT := pT
+            oAH := pAH
+            oAL := pAL
+            oBH := pBH
+            oBL := pBL
+            oAE := pAE
+            oBE := pBE
+            pT := cT
+            pAH := aH
+            pAL := aL
+            pBH := bH
+            pBL := bL
+            pAE := aE
+            pBE := bE
+    [oT, oAH, oAL, oBH, oBL, oAE, oBE]
 tfX = isM5 or isM1 ? "5" : timeframe.period
-[xT, xAH, xAL, xBH, xBL] = request.security(syminfo.tickerid, tfX, f_ext(), lookahead=barmerge.lookahead_on)
+[xT, xAH, xAL, xBH, xBL, xAE, xBE] = request.security(syminfo.tickerid, tfX, f_ext(), lookahead=barmerge.lookahead_on)
 var int[]   eT  = array.new_int()
 var float[] eAH = array.new_float()
 var float[] eAL = array.new_float()
@@ -591,7 +642,7 @@ var float[] eBL = array.new_float()
 var int[]   pD = array.new_int()     // arah: 1 BUY, -1 SELL
 var float[] pU = array.new_float()   // zone H1 atas, bawah
 var float[] pL = array.new_float()
-var float[] qU = array.new_float()   // zone M5 atas, bawah
+var float[] qU = array.new_float()   // zone M5 atas, bawah (na = tiada engulfing, tiada entry)
 var float[] qL = array.new_float()
 var int[]   pT = array.new_int()     // masa candle H1
 var int[]   pS = array.new_int()     // -1 tunggu price keluar, 0 tunggu sentuh, 1 tunggu confirm, 2 sudah confirm
@@ -672,10 +723,12 @@ if pzOn and bar_index > 10 and timeframe.isintraday and timeframe.in_seconds() <
         // c. palang H1 baru
         if small5 and not na(xT)
             array.push(eT, xT)
-            array.push(eAH, xAH)
-            array.push(eAL, xAL)
-            array.push(eBH, xBH)
-            array.push(eBL, xBL)
+            okA = not useE or xAE == 1
+            okB = not useE or xBE == 1
+            array.push(eAH, okA ? xAH : na)
+            array.push(eAL, okA ? xAL : na)
+            array.push(eBH, okB ? xBH : na)
+            array.push(eBL, okB ? xBL : na)
             if array.size(eT) > 40
                 array.shift(eT)
                 array.shift(eAH)
@@ -717,7 +770,7 @@ if barstate.islast and pzOn
                 float[] dist = array.new_float()
                 int[] idx = array.new_int()
                 for i = 0 to array.size(pD) - 1
-                    if array.get(pD, i) == side and array.get(pS, i) != 2
+                    if array.get(pD, i) == side and array.get(pS, i) != 2 and not na(array.get(qU, i))
                         array.push(idx, i)
                         array.push(dist, math.abs(close - (side > 0 ? array.get(pU, i) : array.get(pL, i))))
                 m = math.min(pzN, array.size(idx))

@@ -1,10 +1,12 @@
 //@version=5
-// Zone Jurnal v1.6 (DALAM UJIAN) - XAUUSD, chart M5 atau M1.
+// Zone Jurnal v1.7 (DALAM UJIAN) - XAUUSD, chart M5 atau M1.
+// v1.7: tanpa confirmation. Tanda BUY atau SELL keluar pada sentuhan pertama zone M5, searah dengan trend.
+//   Zone yang sudah disentuh sekali tidak dikira lagi, sehingga candle H1 breakout. Confirm lama boleh dihidupkan dalam settings.
 // v1.6: zone palang.
 //   1. Zone H1 (ungu) = candle H1 yang ada palang SnR, penuh dengan shadow.
 //   2. Zone M5 (kuning) = candle M5 di dalam candle H1 itu yang buat resistance paling tinggi, atau support paling rendah.
 //   3. Hanya candle H1 boleh pecahkan zone (cara breakout v1.5). Selepas pecah, arah zone bertukar.
-//   4. Trend = breakout H1 terakhir. Entry di zone M5 yang searah dengan trend, selepas confirm. Satu confirm sahaja bagi setiap zone dan arah.
+//   4. Trend = breakout H1 terakhir. Entry di zone M5 yang searah dengan trend. Satu tanda sahaja bagi setiap zone dan arah.
 // v1.5: breakout zone manual = candle H1 yang sudah tutup, badan lebih besar dari shadow, dan lebih separuh badan di luar zone.
 // v1.4: zone manual. Isi harga atas dan bawah dalam Settings (Pine tidak boleh baca kotak yang dilukis dengan tangan).
 //   Harga di atas zone = BUY, di bawah = SELL. Confirm: selepas sentuh zone, candle tutup di luar zone dan melepasi 6 candle sebelumnya.
@@ -19,13 +21,14 @@
 // Semua kiraan guna candle yang sudah tutup, jadi tanda tidak hilang balik (tiada repaint).
 // Saiz zone dan SL ikut harga gold: 1 unit = harga / 1500 (pada harga 1500, SL 25 pips di luar zone).
 // Belum terbukti untung. Untuk belajar dan demo sahaja, bukan nasihat kewangan.
-indicator("Zone Jurnal v1.6 (dalam ujian)", shorttitle="Zone Jurnal 1.6", overlay=true, max_boxes_count=100, max_labels_count=300, max_lines_count=500)
+indicator("Zone Jurnal v1.7 (dalam ujian)", shorttitle="Zone Jurnal 1.7", overlay=true, max_boxes_count=100, max_labels_count=300, max_lines_count=500)
 
 // ============================ SETTINGS ====================================
 gP = "Zone palang H1 + M5"
 pzOn   = input.bool(true, "Tanda zone palang", group=gP)
-pzTr   = input.bool(true, "Confirm ikut trend breakout H1 sahaja", group=gP)
-pzN    = input.int(1, "Zone ditunjuk setiap arah (paling dekat)", minval=1, maxval=8, group=gP, tooltip="Zone yang sudah confirm disembunyikan, kecuali yang terakhir confirm.")
+pzTr   = input.bool(true, "Ikut trend breakout H1 sahaja", group=gP)
+useC   = input.bool(false, "Tunggu candle confirm", group=gP, tooltip="Tutup: tanda keluar bila price sentuh zone. Hidup: tunggu candle tutup di luar zone dan melepasi 6 candle sebelumnya.")
+pzN    = input.int(1, "Zone ditunjuk setiap arah (paling dekat)", minval=1, maxval=8, group=gP, tooltip="Zone yang sudah digunakan disembunyikan, kecuali yang terakhir keluar tanda.")
 shM    = input.string("Atas + bawah dicampur", "Breakout: badan mesti lebih besar dari shadow", options=["Atas + bawah dicampur", "Setiap satu"], group=gP)
 colP1  = input.color(#ab47bc, "Zone H1", group=gP, inline="p")
 colP5  = input.color(#f5d142, "Zone M5", group=gP, inline="p")
@@ -60,8 +63,8 @@ colRes  = input.color(#F23645, "Resistance", group=gS, inline="s")
 gC = "Confirmation"
 minSc   = input.int(1, "Markah minimum untuk confirm (1 = satu zone pun boleh)", minval=1, maxval=3, group=gC)
 useTr   = input.bool(true, "Ikut trend H1 sahaja", group=gC, tooltip="Tanpa trend, tanda lebih kerap tetapi lebih lemah dalam ujian.")
-colBuy  = input.color(#c8ff3d, "Candle BUY confirm", group=gC)
-colSell = input.color(#ff4fd8, "Candle SELL confirm", group=gC)
+colBuy  = input.color(#c8ff3d, "Candle BUY", group=gC)
+colSell = input.color(#ff4fd8, "Candle SELL", group=gC)
 colWait = input.color(#ffffff, "Candle dalam zone (tunggu)", group=gC)
 useM1   = input.bool(true, "Tanda awal pada chart M1", group=gC)
 
@@ -466,7 +469,8 @@ f_man(float a, float b) =>
             L = role > 0 ? low[1] : -high[1]
             C = close[1] * role
             if st == 0 and L <= near
-                st := 1
+                st := useC ? 1 : 2
+                cf := useC ? 0 : role
             if st == 1
                 if L <= near
                     wt := role
@@ -493,7 +497,7 @@ manSig  = not small5 ? 0 : c1m != 0 ? c1m : c2m != 0 ? c2m : c3m
 manWait = not small5 ? 0 : w1 != 0 ? w1 : w2 != 0 ? w2 : w3
 f_manLab(int z, int cf, int bk) =>
     if cf != 0 and small5
-        t = (isM1 ? "M1 " : "") + (cf > 0 ? "BUY" : "SELL") + " C ✓ zone " + str.tostring(z)
+        t = (isM1 ? "M1 " : "") + (cf > 0 ? "BUY" : "SELL") + (useC ? " C ✓" : "") + " zone " + str.tostring(z)
         label.new(bar_index - 1, cf > 0 ? low[1] : high[1], t, style=cf > 0 ? label.style_label_up : label.style_label_down, color=cf > 0 ? colBuy : colSell, textcolor=#0d1016, size=size.small)
         alert("Zone Jurnal " + syminfo.ticker + ": " + t + " (dalam ujian)", alert.freq_once_per_bar)
     if bk != 0
@@ -633,7 +637,13 @@ if pzOn and bar_index > 10 and timeframe.isintraday and timeframe.in_seconds() <
                 else
                     if L <= near
                         st := 1
-                    if st == 1
+                    if st == 1 and not useC
+                        st := 2
+                        if not pzTr or bo == d
+                            pSig := d
+                            lcT := array.get(pT, i)
+                            lcD := d
+                    else if st == 1
                         go = not pzTr or bo == d
                         if go and L <= near and H >= (d > 0 ? array.get(qL, i) : -array.get(qU, i))
                             pWait := d
@@ -685,9 +695,9 @@ if pBo != 0
     label.new(bar_index - 1, pBo > 0 ? high[1] : low[1], t, style=pBo > 0 ? label.style_label_down : label.style_label_up, color=#ff9f43, textcolor=#0d1016, size=size.tiny)
     alert("Zone Jurnal " + syminfo.ticker + ": " + t + " (dalam ujian)", alert.freq_once_per_bar)
 if pSig != 0
-    t = (isM1 ? "M1 " : "") + (pSig > 0 ? "BUY" : "SELL") + " C ✓"
+    t = (isM1 ? "M1 " : "") + (pSig > 0 ? "BUY" : "SELL") + (useC ? " C ✓" : " zone M5")
     label.new(bar_index - 1, pSig > 0 ? low[1] : high[1], t, style=pSig > 0 ? label.style_label_up : label.style_label_down, color=pSig > 0 ? colBuy : colSell, textcolor=#0d1016, size=size.small)
-    alert("Zone Jurnal " + syminfo.ticker + ": " + t + " zone M5 (dalam ujian)", alert.freq_once_per_bar)
+    alert("Zone Jurnal " + syminfo.ticker + ": " + t + (useC ? " zone M5" : "") + " (dalam ujian)", alert.freq_once_per_bar)
 var box[] pBx = array.new_box()
 f_pBox(int i) =>
     d = array.get(pD, i)
@@ -784,7 +794,7 @@ f_cell(int c, int r, string t, color k) =>
 f_manRow(int z, float a, float b, int role, int st) =>
     if a > 0 and b > 0
         f_cell(0, 9 + z, "Zone " + str.tostring(z) + (role > 0 ? " BUY" : role < 0 ? " SELL" : ""), colMan)
-        f_cell(3, 9 + z, role == 0 ? "price dalam zone" : st == 0 ? "tunggu sentuh" : st == 1 ? "tunggu confirm" : "confirm ✓", st == 2 ? (role > 0 ? colBuy : colSell) : #e6e9ef)
+        f_cell(3, 9 + z, role == 0 ? "price dalam zone" : st == 0 ? "tunggu sentuh" : st == 1 ? "tunggu confirm" : useC ? "confirm ✓" : "sudah sentuh", st == 2 ? (role > 0 ? colBuy : colSell) : #e6e9ef)
 if showTb and (isM5 or isM1) and barstate.islast
     g = #b4bbc8
     w = #e6e9ef

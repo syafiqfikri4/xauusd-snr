@@ -1,7 +1,8 @@
 //@version=5
-// Zone Jurnal v1.8 (DALAM UJIAN) - XAUUSD, chart M5 atau M1.
+// Zone Jurnal v1.9 (DALAM UJIAN) - XAUUSD, chart M5 atau M1.
+// v1.9: syarat ekor engulfing dibetulkan. BUY: ekor bawah candle engulfing tidak lebih rendah dari ekor bawah candle sebelah. SELL: ekor atas tidak lebih tinggi.
 // v1.8: zone M5 hanya ditanda kalau ada engulfing pada candle M5 paling tinggi (resistance) atau paling rendah (support).
-//   Engulfing: warna bertentangan, badan lebih besar dari badan sebelumnya, tutup melepasi open sebelumnya, ekor sebelah tutup tidak lebih dari badan.
+//   Engulfing: warna bertentangan, badan lebih besar dari badan sebelumnya, tutup melepasi open sebelumnya.
 // v1.7: tanpa confirmation. Tanda BUY atau SELL keluar pada sentuhan pertama zone M5, searah dengan trend.
 //   Zone yang sudah disentuh sekali tidak dikira lagi, sehingga candle H1 breakout. Confirm lama boleh dihidupkan dalam settings.
 // v1.6: zone palang.
@@ -23,14 +24,14 @@
 // Semua kiraan guna candle yang sudah tutup, jadi tanda tidak hilang balik (tiada repaint).
 // Saiz zone dan SL ikut harga gold: 1 unit = harga / 1500 (pada harga 1500, SL 25 pips di luar zone).
 // Belum terbukti untung. Untuk belajar dan demo sahaja, bukan nasihat kewangan.
-indicator("Zone Jurnal v1.8 (dalam ujian)", shorttitle="Zone Jurnal 1.8", overlay=true, max_boxes_count=100, max_labels_count=300, max_lines_count=500)
+indicator("Zone Jurnal v1.9 (dalam ujian)", shorttitle="Zone Jurnal 1.9", overlay=true, max_boxes_count=100, max_labels_count=300, max_lines_count=500)
 
 // ============================ SETTINGS ====================================
 gP = "Zone palang H1 + M5"
 pzOn   = input.bool(true, "Tanda zone palang", group=gP)
 pzTr   = input.bool(true, "Ikut trend breakout H1 sahaja", group=gP)
 useE   = input.bool(true, "Zone M5 mesti ada engulfing", group=gP)
-ekM    = input.string("Tak lebih dari badan", "Ekor candle engulfing (sebelah tutup)", options=["Tak lebih dari badan", "Tak lebih dari separuh badan", "Tutup melepasi ekor candle sebelum", "Tak kira"], group=gP)
+ekOn   = input.bool(true, "Ekor engulfing tak lebih dari ekor candle sebelah", group=gP, tooltip="Engulfing BUY: ekor bawah. Engulfing SELL: ekor atas. Beza sekecil harga/50000 (lebih kurang 0.07) masih dikira sama.")
 useC   = input.bool(false, "Tunggu candle confirm", group=gP, tooltip="Tutup: tanda keluar bila price sentuh zone. Hidup: tunggu candle tutup di luar zone dan melepasi 6 candle sebelumnya.")
 pzN    = input.int(1, "Zone ditunjuk setiap arah (paling dekat)", minval=1, maxval=8, group=gP, tooltip="Zone yang sudah digunakan disembunyikan, kecuali yang terakhir keluar tanda.")
 shM    = input.string("Atas + bawah dicampur", "Breakout: badan mesti lebih besar dari shadow", options=["Atas + bawah dicampur", "Setiap satu"], group=gP)
@@ -556,8 +557,8 @@ if srH1 and small and ta.change(time("60")) != 0 and not na(hrT)
 f_eng(int d) =>
     B = (close[1] - open[1]) * d
     P = (open[2] - close[2]) * d
-    ek = d > 0 ? high[1] - close[1] : close[1] - low[1]
-    ok = ekM == "Tak lebih dari badan" ? ek <= B : ekM == "Tak lebih dari separuh badan" ? ek <= B / 2 : ekM == "Tak kira" ? true : d > 0 ? close[1] > high[2] : close[1] < low[2]
+    tol = close[1] / 50000
+    ok = not ekOn or (d > 0 ? low[1] >= low[2] - tol : high[1] <= high[2] + tol)
     B > 0 and P > 0 and B > P and (close[1] - open[2]) * d > 0 and ok
 f_ext() =>
     var int   cT = na

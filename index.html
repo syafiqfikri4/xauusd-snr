@@ -211,8 +211,8 @@ html.th-claude #banner{font-family:inherit}
   header .right{gap:8px;flex:none}
   #status{white-space:nowrap}
 }
-/* v41: SnR Gold hidden = its cards, its mode menu and the AI Lab card (which studies SnR signals) are hidden too */
-.noSnr #infoCard,.noSnr #sigCard,.noSnr .snrBox,.noSnr #aiCard,.noSnr #mode,.noSnr #snrRow,#zjRow:has(#zjEye.off){display:none}
+/* older setups: their rows in the legend show only when switched on */
+.noSnr #snrRow,#zjRow:has(#zjEye.off){display:none}
 #zfCard .row{padding:3px 0;background:none;border:0}#zfCard .row span:last-child{white-space:nowrap}
 </style>
 </head>
@@ -239,7 +239,7 @@ html.th-claude #banner{font-family:inherit}
 <main>
   <div id="chartWrap">
    <div id="chartArea">
-    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">Zone Fresh <button id="zfEye" class="lgB" aria-label="Show Zone Fresh on the chart"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="cut" d="M4 4l16 16"/></svg></button><button id="zfOpen" class="lgB" aria-label="Zone Fresh settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">app v42 · in testing</span></div><div class="lg3" id="snrRow">SnR Gold v10.1 <button id="snrEye" class="lgB" aria-label="Show SnR Gold on the chart"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="cut" d="M4 4l16 16"/></svg></button><button id="indOpen" class="lgB" aria-label="Indicator settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">old</span></div><div class="lg3" id="zjRow">Zone Jurnal v1 <button id="zjEye" class="lgB" aria-label="Show Zone Jurnal on the chart"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="cut" d="M4 4l16 16"/></svg></button><button id="zjOpen" class="lgB" aria-label="Zone Jurnal settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">old</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
+    <div id="legend"><div class="lg1"><span id="lgSym">Gold Spot / U.S. Dollar</span> · <span id="lgTf">5</span> · <span id="lgSrc">OANDA</span></div><div id="lgPrice" class="lg2"></div><div class="lg3">Zone Fresh <button id="zfEye" class="lgB" aria-label="Show Zone Fresh on the chart"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="cut" d="M4 4l16 16"/></svg></button><button id="zfOpen" class="lgB" aria-label="Zone Fresh settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">app v43 · in testing</span></div><div class="lg3" id="auxRow">Trendline + EMA50 <button id="auxEye" class="lgB" aria-label="Show trendlines and EMA50"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="cut" d="M4 4l16 16"/></svg></button><button id="indOpen" class="lgB" aria-label="Indicator settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button></div><div class="lg3" id="snrRow">SnR Gold v10.1 <button id="snrEye" class="lgB" aria-label="Show SnR Gold on the chart"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="cut" d="M4 4l16 16"/></svg></button> <span class="ver">old</span></div><div class="lg3" id="zjRow">Zone Jurnal v1 <button id="zjEye" class="lgB" aria-label="Show Zone Jurnal on the chart"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="cut" d="M4 4l16 16"/></svg></button><button id="zjOpen" class="lgB" aria-label="Zone Jurnal settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button> <span class="ver">old</span></div><span id="zLegend" hidden></span><span id="zoneNote" hidden></span></div>
     <canvas id="gridCv"></canvas>
     <div id="chart"></div>
     <button id="fsBtn" aria-label="Full screen chart"></button>
@@ -402,7 +402,8 @@ html.th-claude #banner{font-family:inherit}
 </dialog>
 <dialog id="indDlg">
   <form class="dlg" id="indForm" method="dialog">
-    <h2>SnR Gold v10.1</h2>
+    <h2>Indicator settings</h2>
+    <p class="hint" style="margin:0">Trendlines, S/R bars, entry lines and the info box work with Zone Fresh. Its zones and exit are in its own settings. The other inputs belong to SnR Gold v10.1.</p>
     <h3>Inputs</h3>
     <div class="grid2">
       <label>Mode<select id="iMode"><option value="Scalping">Scalping (H1 + M15 zones)</option><option value="Intraday">Intraday (H4 + H1 zones)</option><option value="Swing">Swing (D1 + H4 zones)</option></select></label>
@@ -421,7 +422,7 @@ html.th-claude #banner{font-family:inherit}
         <label>Risk per trade (%)<input id="sRiskPct" type="number" inputmode="decimal" step="0.1" min="0.1"></label>
     </div>
     <h3>Style</h3>
-    <label class="chk">Zones<input type="checkbox" id="i_shZones"></label>
+    <label class="chk">SnR Gold zones<input type="checkbox" id="i_shZones"></label>
     <label class="chk">Entry / SL / TP lines<input type="checkbox" id="i_shLines"></label>
     <label class="chk">Trendlines<input type="checkbox" id="i_shTL"></label>
     <label class="chk">S/R bars<input type="checkbox" id="i_shSR"></label>
@@ -434,19 +435,19 @@ html.th-claude #banner{font-family:inherit}
   </form>
 </dialog>
 
-<script src="lightweight-charts.standalone.production.js?v=42"></script>
-<script src="engine.js?v=42"></script>
-<script src="app.js?v=42"></script>
-<script src="zone-history.js?v=42"></script>
-<script src="zone-fresh.js?v=42"></script>
-<script src="zone-ai.js?v=42"></script>
-<script src="zone-jurnal.js?v=42"></script>
-<script src="ai-news.js?v=42"></script>
-<script src="ai.js?v=42"></script>
-<script src="ai-context.js?v=42"></script>
-<script src="ai-discover.js?v=42"></script>
-<script src="ai-control.js?v=42"></script>
-<script src="owner.js?v=42"></script>
-<script src="demo.js?v=42"></script>
+<script src="lightweight-charts.standalone.production.js?v=43"></script>
+<script src="engine.js?v=43"></script>
+<script src="app.js?v=43"></script>
+<script src="zone-history.js?v=43"></script>
+<script src="zone-fresh.js?v=43"></script>
+<script src="zone-ai.js?v=43"></script>
+<script src="zone-jurnal.js?v=43"></script>
+<script src="ai-news.js?v=43"></script>
+<script src="ai.js?v=43"></script>
+<script src="ai-context.js?v=43"></script>
+<script src="ai-discover.js?v=43"></script>
+<script src="ai-control.js?v=43"></script>
+<script src="owner.js?v=43"></script>
+<script src="demo.js?v=43"></script>
 </body>
 </html>

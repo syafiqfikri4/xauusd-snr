@@ -545,7 +545,7 @@
       const pp = p != null ? pipsOf(tr, fillOut(tr.side, p)) : 0, col = pp >= 0 ? '#4cc9b0' : '#ff8a87';
       ctx.fillStyle = '#D97757'; ctx.beginPath(); ctx.arc(x0, y0, 4, 0, 7); ctx.fill();
       const ln = (pr, c2) => { const yy = Y(pr); if (yy == null) return; ctx.strokeStyle = c2; ctx.lineWidth = 1; ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(right, yy); ctx.stroke(); ctx.setLineDash([]); };
-      ln(tr.en, 'rgba(217,119,87,.8)'); ln(tr.sl, 'rgba(255,138,135,.6)'); ln(tr.tp, 'rgba(76,201,176,.6)');
+      ln(tr.en, 'rgba(217,119,87,.8)'); if (!tr.h1cut) ln(tr.sl, 'rgba(255,138,135,.6)'); ln(tr.tp, 'rgba(76,201,176,.6)');
       tag(Math.min(right - 60, Math.max(x0 + 40, 40)), y0 + (tr.side === 1 ? 14 : -14), short(tr.mode) + ' ' + (tr.side === 1 ? 'BUY' : 'SELL') + ' ' + tr.lot.toFixed(2) + ' ' + sgn(pp, 1) + 'p', col, '#111', null);
     }
     ctx.restore();

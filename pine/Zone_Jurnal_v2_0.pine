@@ -1,0 +1,573 @@
+//@version=5
+// Zone Jurnal v2.0 (DALAM UJIAN) - XAUUSD. Setup sama macam Zone Fresh dalam apps v41.
+// 1. Zone H1 (ungu) = candle H1 yang ada palang SnR (5 candle setiap sisi), penuh dengan shadow.
+//    Zone M5 (kuning) = candle M5 dalam jam itu yang buat high paling tinggi, atau low paling rendah.
+// 2. Entry pada sentuhan pertama zone M5 yang masih fresh: price sudah tutup di luar zone dan belum pernah masuk balik.
+// 3. Cut loss hanya bila candle H1 TUTUP sebagai breakout: lebih 50% badan di luar zone H1, dan badan lebih panjang dari shadow selepasnya.
+// 4. Zone searah yang bertindih semasa setup masih berjalan dikira satu setup.
+// 5. Tiada entry dari 1 jam sebelum sampai 2 jam selepas NFP, CPI dan FOMC.
+// Tanda entry keluar terus bila price sentuh zone dan tidak hilang balik. Tanda +pips dan cut loss keluar selepas candle tutup.
+// Belum terbukti untung: tutup di +30 pips, ujian 2025 rugi dan 2026 untung sedikit, hampir sama dengan entry rawak.
+// Untuk belajar dan demo sahaja, bukan nasihat kewangan.
+indicator("Zone Jurnal v2.0 (dalam ujian)", shorttitle="Zone Jurnal 2.0", overlay=true, max_boxes_count=200, max_labels_count=300, max_lines_count=500, max_bars_back=500)
+
+// ============================ SETTINGS ====================================
+gP = "Zone fresh H1 + M5"
+pzOn  = input.bool(true, "Tunjuk zone dan entry", group=gP)
+nShow = input.int(5, "Berapa zone paling dekat dengan price", minval=1, maxval=20, group=gP, tooltip="Dikira atas dan bawah price sekali. Zone searah yang bertindih ditunjuk sebagai satu.")
+tpP   = input.float(30, "Tutup di (pips)", minval=5, step=5, group=gP)
+newsOn = input.bool(true, "Skip news besar (NFP, CPI, FOMC)", group=gP)
+aftOn = input.bool(false, "Entry juga bila price balik ke zone selepas breakout", group=gP)
+nHist = input.int(10, "Setup lama yang ditunjuk", minval=0, maxval=30, group=gP)
+colP1 = input.color(#ab47bc, "Zone H1", group=gP, inline="p")
+colP5 = input.color(#f5d142, "Zone M5", group=gP, inline="p")
+colBuy  = input.color(#26a69a, "BUY", group=gP, inline="q")
+colSell = input.color(#ef5350, "SELL", group=gP, inline="q")
+
+gM = "Zone manual (isi harga, 0 = tutup)"
+m1A = input.float(0, "Zone 1: atas", minval=0, step=0.1, group=gM, inline="m1")
+m1B = input.float(0, "bawah", minval=0, step=0.1, group=gM, inline="m1")
+m2A = input.float(0, "Zone 2: atas", minval=0, step=0.1, group=gM, inline="m2")
+m2B = input.float(0, "bawah", minval=0, step=0.1, group=gM, inline="m2")
+m3A = input.float(0, "Zone 3: atas", minval=0, step=0.1, group=gM, inline="m3")
+m3B = input.float(0, "bawah", minval=0, step=0.1, group=gM, inline="m3")
+manD = input.int(3, "Kira berapa hari ke belakang", minval=1, maxval=30, group=gM)
+colMan = input.color(#4dd0e1, "Warna zone manual", group=gM)
+
+gS = "SnR (palang)"
+srOn    = input.bool(true, "Palang SnR pada chart ini", group=gS)
+srH1    = input.bool(true, "Palang SnR H1 pada chart kecil", group=gS)
+srLen   = input.int(5, "Kekuatan palang (candle setiap sisi)", minval=2, maxval=15, group=gS, tooltip="Untuk lukisan palang sahaja. Zone sentiasa guna 5.")
+colSup  = input.color(#089981, "Support", group=gS, inline="s")
+colRes  = input.color(#F23645, "Resistance", group=gS, inline="s")
+
+gR = "Rekod"
+spPip   = input.float(2.5, "Spread (pips)", minval=0, step=0.5, group=gR)
+lot     = input.float(0.01, "Lot", minval=0.01, step=0.01, group=gR)
+showTb  = input.bool(true, "Tunjuk panel", group=gR)
+
+PIP = 0.1
+HR  = 3600000
+isM5 = timeframe.period == "5"
+isM1 = timeframe.period == "1"
+okTf = timeframe.isintraday and timeframe.in_seconds() <= 14400
+
+// ============================ NEWS BESAR ==================================
+// Tarikh rasmi bls.gov dan federalreserve.gov. NFP dan CPI 08:30, FOMC 14:00 waktu New York.
+f_nAdd(int[] T, int[] K, int[] L, int kind) =>
+    for i = 0 to array.size(L) - 1
+        v = array.get(L, i)
+        array.push(T, timestamp("America/New_York", math.floor(v / 10000), math.floor(v / 100) % 100, v % 100, kind == 3 ? 14 : 8, kind == 3 ? 0 : 30))
+        array.push(K, kind)
+    array.size(T)
+f_nLoad(int[] T, int[] K) =>
+    f_nAdd(T, K, array.from(20251120, 20251216, 20260109, 20260211, 20260306, 20260403, 20260508, 20260605, 20260702, 20260807, 20260904, 20261002, 20261106, 20261204, 20270108, 20270205, 20270305, 20270402, 20270507, 20270604, 20270702, 20270806, 20270903, 20271008, 20271105, 20271203), 1)
+    f_nAdd(T, K, array.from(20251024, 20251218, 20260113, 20260213, 20260311, 20260410, 20260512, 20260610, 20260714, 20260812, 20260911, 20261014, 20261110, 20261210, 20270113, 20270211, 20270310, 20270413, 20270512, 20270610, 20270714, 20270811, 20270914, 20271014, 20271110, 20271210), 2)
+    f_nAdd(T, K, array.from(20251029, 20251210, 20260128, 20260318, 20260429, 20260617, 20260729, 20260916, 20261028, 20261209, 20270127, 20270317, 20270428, 20270609, 20270728, 20270915, 20271027, 20271117), 3)
+// jenis news (1 NFP, 2 CPI, 3 FOMC) kalau candle M5 yang bermula pada masa t ada dalam waktu skip, 0 kalau tiada
+f_nAt(int[] T, int[] K, int t) =>
+    int r = 0
+    for i = 0 to array.size(T) - 1
+        n = array.get(T, i)
+        if t + 299000 >= n - HR and t < n + 2 * HR
+            r := array.get(K, i)
+    r
+f_nName(int k) => k == 1 ? "NFP" : k == 2 ? "CPI" : "FOMC"
+
+// ============================ ENJIN (DATA M5) =============================
+// Breakout tepi jauh (far = harga x arah) oleh candle H1 yang sudah tutup, menentang zone arah d.
+f_brk(int d, float far, float o, float h, float l, float c) =>
+    C = c * d
+    B = o * d - C
+    L = d > 0 ? l : -h
+    B > 0 and B > C - L and math.min(o * d, far) - C > 0.5 * B
+// Z: satu zone = 11 nombor: 0 arah, 1 atas H1, 2 bawah H1, 3 atas M5, 4 bawah M5, 5 masa H1, 6 masa M5, 7 pernah pecah, 8 sudah keluar zone, 9 bilangan sentuh, 10 kosong
+// S: satu setup = 16 nombor: 0 masa, 1 arah, 2 entry, 3 tepi cut loss, 4-5 H1, 6-7 M5, 8 masa H1, 9 masa M5, 10 status (0 jalan, 1 sampai TP, 2 cut loss, 3 lama sangat), 11 masa tamat, 12 pips, 13 bar, 14 ekor candle entry, 15 harga tamat
+// K: entry yang diskip sebab news = 4 nombor: masa, arah, ekor candle, jenis news
+engine() =>
+    var float[] Z = array.new_float()
+    var float[] S = array.new_float()
+    var float[] K = array.new_float()
+    var float[] R = array.new_float(5, 0.0)     // rekod: setup, sampai TP, cut loss, jumlah pips cut, jumlah pips
+    var int[] nT = array.new_int()
+    var int[] nK = array.new_int()
+    var float[] hH = array.new_float()           // 11 candle H1 terakhir
+    var float[] hL = array.new_float()
+    var int[]   hT = array.new_int()
+    var float[] xA = array.new_float()           // candle M5 paling tinggi: atas, bawah
+    var float[] xB = array.new_float()
+    var int[]   xI = array.new_int()
+    var int[]   xT = array.new_int()
+    var float[] yA = array.new_float()           // candle M5 paling rendah
+    var float[] yB = array.new_float()
+    var int[]   yI = array.new_int()
+    var int[]   yT = array.new_int()
+    var float cO = na
+    var float cH = na
+    var float cL = na
+    var int   cT = na
+    var float aA = na
+    var float aB = na
+    var int   aI = 0
+    var int   aT = 0
+    var float bA = na
+    var float bB = na
+    var int   bI = 0
+    var int   bT = 0
+    if array.size(nT) == 0
+        f_nLoad(nT, nK)
+    if bar_index > 0
+        p = bar_index - 1
+        // a. candle M5 yang baru tutup masuk ke candle H1
+        if na(cO)
+            cO := open[1]
+            cH := high[1]
+            cL := low[1]
+            cT := math.floor(time[1] / HR) * HR
+            aA := high[1]
+            aB := low[1]
+            aI := p
+            aT := time[1]
+            bA := high[1]
+            bB := low[1]
+            bI := p
+            bT := time[1]
+        else
+            if high[1] > cH
+                cH := high[1]
+                aA := high[1]
+                aB := low[1]
+                aI := p
+                aT := time[1]
+            if low[1] < cL
+                cL := low[1]
+                bA := high[1]
+                bB := low[1]
+                bI := p
+                bT := time[1]
+        hEnd = math.floor(time / HR) != math.floor(time[1] / HR)
+        // b. zone jadi fresh bila M5 tutup di luar
+        nZn = int(array.size(Z) / 11)
+        if nZn > 0
+            for i = 0 to nZn - 1
+                j = i * 11
+                if array.get(Z, j + 8) == 0 and array.get(Z, j + 9) == 0
+                    d = array.get(Z, j)
+                    if close[1] * d > (d > 0 ? array.get(Z, j + 3) : -array.get(Z, j + 4))
+                        array.set(Z, j + 8, 1)
+        // c. setup yang berjalan: sampai TP, cut loss H1, atau lebih 10 hari
+        ns = int(array.size(S) / 16)
+        if ns > 0
+            for i = 0 to ns - 1
+                j = i * 16
+                if array.get(S, j + 10) == 0
+                    d = int(array.get(S, j + 1))
+                    e = array.get(S, j + 2) * d
+                    q = array.get(S, j + 13)
+                    up = (d > 0 ? high[1] : -low[1]) - e
+                    int st = 0
+                    float pp = 0.0
+                    if p > q and up >= tpP * PIP - 0.000000001
+                        st := 1
+                        pp := tpP
+                    else if hEnd and f_brk(d, array.get(S, j + 3) * d, cO, cH, cL, close[1])
+                        st := 2
+                        pp := (close[1] * d - e) / PIP
+                    else if p - q >= 2880
+                        st := 3
+                        pp := (close[1] * d - e) / PIP
+                    if st > 0
+                        array.set(S, j + 10, st)
+                        array.set(S, j + 11, time[1])
+                        array.set(S, j + 12, pp)
+                        array.set(S, j + 15, close[1])
+                        array.set(R, 1, array.get(R, 1) + (st == 1 ? 1 : 0))
+                        array.set(R, 2, array.get(R, 2) + (st != 1 ? 1 : 0))
+                        array.set(R, 3, array.get(R, 3) + (st != 1 ? pp : 0))
+                        array.set(R, 4, array.get(R, 4) + pp)
+        if hEnd
+            // d. breakout H1: zone bertukar arah. Pecah kali kedua dibuang.
+            if nZn > 0
+                for i = nZn - 1 to 0
+                    j = i * 11
+                    d = int(array.get(Z, j))
+                    if f_brk(d, d > 0 ? array.get(Z, j + 2) : -array.get(Z, j + 1), cO, cH, cL, close[1])
+                        if array.get(Z, j + 7) > 0
+                            for k = 0 to 10
+                                array.remove(Z, j)
+                        else
+                            array.set(Z, j, -d)
+                            array.set(Z, j + 7, 1)
+                            array.set(Z, j + 8, 1)
+                            array.set(Z, j + 9, 0)
+            // e. palang H1 baru: 5 candle setiap sisi
+            array.push(hH, cH)
+            array.push(hL, cL)
+            array.push(hT, cT)
+            array.push(xA, aA)
+            array.push(xB, aB)
+            array.push(xI, aI)
+            array.push(xT, aT)
+            array.push(yA, bA)
+            array.push(yB, bB)
+            array.push(yI, bI)
+            array.push(yT, bT)
+            cO := na
+            if array.size(hH) > 11
+                array.shift(hH)
+                array.shift(hL)
+                array.shift(hT)
+                array.shift(xA)
+                array.shift(xB)
+                array.shift(xI)
+                array.shift(xT)
+                array.shift(yA)
+                array.shift(yB)
+                array.shift(yI)
+                array.shift(yT)
+            if array.size(hH) == 11
+                for w = 0 to 1
+                    d = w == 0 ? -1 : 1
+                    bool ok = true
+                    v = d < 0 ? array.get(hH, 5) : -array.get(hL, 5)
+                    for k = 1 to 5
+                        ok := ok and v > (d < 0 ? array.get(hH, 5 - k) : -array.get(hL, 5 - k)) and v >= (d < 0 ? array.get(hH, 5 + k) : -array.get(hL, 5 + k))
+                    if ok
+                        u5 = d < 0 ? array.get(xA, 5) : array.get(yA, 5)
+                        l5 = d < 0 ? array.get(xB, 5) : array.get(yB, 5)
+                        m  = d < 0 ? array.get(xI, 5) : array.get(yI, 5)
+                        nr = d > 0 ? u5 : -l5
+                        int arm = 0
+                        int cnt = 0
+                        // candle M5 selepas high atau low itu: sudah keluar zone? sudah disentuh?
+                        if p > m
+                            for y = m + 1 to p
+                                b = bar_index - y
+                                if arm == 0
+                                    if cnt == 0 and close[b] * d > nr
+                                        arm := 1
+                                else if (d > 0 ? low[b] : -high[b]) <= nr
+                                    cnt += 1
+                                    arm := 0
+                        array.push(Z, d)
+                        array.push(Z, array.get(hH, 5))
+                        array.push(Z, array.get(hL, 5))
+                        array.push(Z, u5)
+                        array.push(Z, l5)
+                        array.push(Z, array.get(hT, 5))
+                        array.push(Z, d < 0 ? array.get(xT, 5) : array.get(yT, 5))
+                        array.push(Z, 0)
+                        array.push(Z, arm)
+                        array.push(Z, cnt)
+                        array.push(Z, 0)
+                while array.size(Z) > 330
+                    for k = 0 to 10
+                        array.shift(Z)
+        // f. candle sekarang: sentuhan pertama zone fresh. Tepi yang price sampai dulu dikira dulu.
+        nz2 = int(array.size(Z) / 11)
+        bool more = nz2 > 0
+        while more
+            int bi = -1
+            float bn = na
+            for i = 0 to nz2 - 1
+                j = i * 11
+                if array.get(Z, j + 8) == 1
+                    d = array.get(Z, j)
+                    nr = d > 0 ? array.get(Z, j + 3) : -array.get(Z, j + 4)
+                    if (d > 0 ? low : -high) <= nr and (bi < 0 or nr > bn)
+                        bi := i
+                        bn := nr
+            if bi < 0
+                more := false
+            else
+                j = bi * 11
+                d = int(array.get(Z, j))
+                array.set(Z, j + 8, 0)
+                array.set(Z, j + 9, array.get(Z, j + 9) + 1)
+                if array.get(Z, j + 9) == 1 and (aftOn or array.get(Z, j + 7) == 0)
+                    nw = newsOn ? f_nAt(nT, nK, time) : 0
+                    if nw > 0
+                        array.push(K, time)
+                        array.push(K, d)
+                        array.push(K, d > 0 ? low : high)
+                        array.push(K, nw)
+                        if array.size(K) > 80
+                            for k = 0 to 3
+                                array.shift(K)
+                    else
+                        bool same = false
+                        ms = int(array.size(S) / 16)
+                        if ms > 0
+                            for i = 0 to ms - 1
+                                y = i * 16
+                                if array.get(S, y + 10) == 0 and array.get(S, y + 1) == d and math.min(array.get(S, y + 4), array.get(Z, j + 1)) >= math.max(array.get(S, y + 5), array.get(Z, j + 2))
+                                    same := true
+                        if not same
+                            array.push(S, time)
+                            array.push(S, d)
+                            array.push(S, math.min(bn, open * d) * d)
+                            array.push(S, d > 0 ? array.get(Z, j + 2) : array.get(Z, j + 1))
+                            array.push(S, array.get(Z, j + 1))
+                            array.push(S, array.get(Z, j + 2))
+                            array.push(S, array.get(Z, j + 3))
+                            array.push(S, array.get(Z, j + 4))
+                            array.push(S, array.get(Z, j + 5))
+                            array.push(S, array.get(Z, j + 6))
+                            array.push(S, 0)
+                            array.push(S, time)
+                            array.push(S, 0)
+                            array.push(S, bar_index)
+                            array.push(S, d > 0 ? low : high)
+                            array.push(S, na)
+                            array.set(R, 0, array.get(R, 0) + 1)
+                            if array.size(S) > 640
+                                for k = 0 to 15
+                                    array.shift(S)
+    // senarai penuh hanya disalin pada beberapa candle terakhir, supaya skrip ringan
+    float[] oZ = array.new_float()
+    float[] oS = array.new_float()
+    float[] oK = array.new_float()
+    float[] oR = array.new_float()
+    if bar_index >= last_bar_index - 3
+        oZ := array.copy(Z)
+        oS := array.copy(S)
+        oK := array.copy(K)
+        oR := array.copy(R)
+    ls = array.size(S) - 16
+    float lD = 0.0
+    float lP = 0.0
+    float lF = 0.0
+    if ls >= 0
+        lD := array.get(S, ls + 1)
+        lP := array.get(S, ls + 2)
+        lF := array.get(S, ls + 3)
+    nAll = array.get(R, 0)
+    nCut = array.get(R, 2)
+    [oZ, oS, oK, oR, nAll, nCut, lD, lP, lF]
+
+// Semua timeframe (M1 sampai H4): enjin yang sama berjalan pada 5000 candle M5 terakhir.
+[Z, S, K, R, nE, nX, eD, eP, eF] = request.security(syminfo.tickerid, "5", engine(), calc_bars_count=5000)
+
+// Alert: sentuhan baru dan cut loss baru
+if pzOn and barstate.isrealtime and nE > nz(nE[1], nE)
+    alert("Zone Jurnal " + syminfo.ticker + ": " + (eD > 0 ? "BUY " : "SELL ") + str.tostring(eP, "0.00") + ", price sentuh zone M5. Cut loss bila H1 tutup pecah " + str.tostring(eF, "0.00") + " (dalam ujian)", alert.freq_once_per_bar)
+if pzOn and barstate.isrealtime and nX > nz(nX[1], nX)
+    alert("Zone Jurnal " + syminfo.ticker + ": candle H1 tutup pecah zone, CUT LOSS (dalam ujian)", alert.freq_once_per_bar)
+
+// ============================ LUKISAN ZONE DAN ENTRY ======================
+var box[]   bxs = array.new_box()
+var line[]  lns = array.new_line()
+var label[] lbs = array.new_label()
+f_box(float x0, float x1, float a, float b, color c, int fa, int sa) =>
+    array.push(bxs, box.new(int(x0), math.max(a, b), int(x1), math.min(a, b), xloc=xloc.bar_time, border_color=color.new(c, sa), bgcolor=color.new(c, fa)))
+f_lab(float x, float y, string t, string st, color c, color tc) =>
+    array.push(lbs, label.new(int(x), y, t, xloc=xloc.bar_time, style=st, color=c, textcolor=tc, size=size.small))
+msB = timeframe.in_seconds() * 1000
+eR  = time + 12 * msB
+int nRun = 0
+string tRun = "Tiada"
+float nS = na
+float nB = na
+if barstate.islast and okTf
+    while array.size(bxs) > 0
+        box.delete(array.pop(bxs))
+    while array.size(lns) > 0
+        line.delete(array.pop(lns))
+    while array.size(lbs) > 0
+        label.delete(array.pop(lbs))
+    // zone fresh, paling dekat dulu. Yang searah dan bertindih jadi satu.
+    nZn = int(array.size(Z) / 11)
+    if nZn > 0
+        float[] dist = array.new_float()
+        int[] idx = array.new_int()
+        for i = 0 to nZn - 1
+            j = i * 11
+            if array.get(Z, j + 8) == 1 and array.get(Z, j + 9) == 0 and (aftOn or array.get(Z, j + 7) == 0)
+                array.push(idx, j)
+                array.push(dist, math.abs(close - (array.get(Z, j) > 0 ? array.get(Z, j + 3) : array.get(Z, j + 4))))
+        if array.size(idx) > 0
+            ord = array.sort_indices(dist)
+            int[] done = array.new_int()
+            for q = 0 to array.size(ord) - 1
+                j = array.get(idx, array.get(ord, q))
+                d = array.get(Z, j)
+                bool dup = false
+                if array.size(done) > 0
+                    for w = 0 to array.size(done) - 1
+                        y = array.get(done, w)
+                        if array.get(Z, y) == d and math.min(array.get(Z, y + 1), array.get(Z, j + 1)) >= math.max(array.get(Z, y + 2), array.get(Z, j + 2))
+                            dup := true
+                if not dup
+                    nr = d > 0 ? array.get(Z, j + 3) : array.get(Z, j + 4)
+                    if d > 0 and na(nB)
+                        nB := nr
+                    if d < 0 and na(nS)
+                        nS := nr
+                    array.push(done, j)
+                    if pzOn and array.size(done) <= nShow
+                        f_box(array.get(Z, j + 5), eR, array.get(Z, j + 1), array.get(Z, j + 2), colP1, 88, 20)
+                        f_box(array.get(Z, j + 6), eR, array.get(Z, j + 3), array.get(Z, j + 4), colP5, 78, 10)
+                        f_lab(eR, nr, (d > 0 ? "BUY " : "SELL ") + str.tostring(nr, "0.00"), label.style_label_left, color.new(d > 0 ? colBuy : colSell, 100), d > 0 ? colBuy : colSell)
+    // setup: yang berjalan sentiasa ditunjuk, yang lama ikut setting
+    ns = int(array.size(S) / 16)
+    if ns > 0
+        for i = 0 to ns - 1
+            j = i * 16
+            d = array.get(S, j + 1)
+            st = array.get(S, j + 10)
+            e = array.get(S, j + 2)
+            far = array.get(S, j + 3)
+            c = d > 0 ? colBuy : colSell
+            if st == 0
+                nRun += 1
+                tRun := (d > 0 ? "BUY " : "SELL ") + str.tostring(e, "0.00")
+            if pzOn and (st == 0 or i >= ns - nHist)
+                x1 = st == 0 ? eR : math.max(array.get(S, j + 11), array.get(S, j) + 300000)
+                f_box(array.get(S, j + 8), x1, array.get(S, j + 4), array.get(S, j + 5), colP1, st == 0 ? 88 : 94, st == 0 ? 20 : 65)
+                f_box(array.get(S, j + 9), x1, array.get(S, j + 6), array.get(S, j + 7), colP5, st == 0 ? 78 : 90, st == 0 ? 10 : 55)
+                f_lab(array.get(S, j), array.get(S, j + 14), (d > 0 ? "BUY " : "SELL ") + str.tostring(e, "0.00"), d > 0 ? label.style_label_up : label.style_label_down, c, color.white)
+                if st == 0
+                    array.push(lns, line.new(int(array.get(S, j)), far, eR, far, xloc=xloc.bar_time, color=#ff6b6b, width=2, style=line.style_dashed))
+                    f_lab(eR, far, "Cut loss: H1 tutup pecah " + str.tostring(far, "0.00"), label.style_label_left, color.new(#ff6b6b, 100), #ff6b6b)
+                if st == 1
+                    f_lab(array.get(S, j + 11), e + d * tpP * PIP, "✓ +" + str.tostring(tpP, "0"), d > 0 ? label.style_label_down : label.style_label_up, color.new(#4cc9b0, 20), #10201d)
+                if st >= 2
+                    f_lab(array.get(S, j + 11), array.get(S, j + 15), (st == 2 ? "Cut loss " : "Tamat ") + str.tostring(array.get(S, j + 12), "0"), d > 0 ? label.style_label_up : label.style_label_down, #7f1d1d, #ffd9d6)
+    nk = int(array.size(K) / 4)
+    if nk > 0 and pzOn
+        for i = 0 to nk - 1
+            j = i * 4
+            if i >= nk - nHist
+                f_lab(array.get(K, j), array.get(K, j + 2), f_nName(int(array.get(K, j + 3))) + ": skip", array.get(K, j + 1) > 0 ? label.style_label_up : label.style_label_down, #7d7a72, color.white)
+
+// waktu skip news: latar kelabu
+var int[] gT = array.new_int()
+var int[] gK = array.new_int()
+var int gp = 0
+if barstate.isfirst
+    f_nLoad(gT, gK)
+    srt = array.sort_indices(gT)
+    oT = array.copy(gT)
+    oK = array.copy(gK)
+    for i = 0 to array.size(srt) - 1
+        array.set(gT, i, array.get(oT, array.get(srt, i)))
+        array.set(gK, i, array.get(oK, array.get(srt, i)))
+while gp < array.size(gT) - 1 and array.get(gT, gp) + 2 * HR <= time
+    gp += 1
+nxT = array.get(gT, gp)
+inNews = newsOn and okTf and time + msB > nxT - HR and time < nxT + 2 * HR
+bgcolor(inNews ? color.new(#9a9aa5, 86) : na, title="Skip news")
+
+// ============================ ZONE MANUAL =================================
+// Candle H1 terakhir yang sudah tutup, untuk breakout.
+[hO, hH, hL, hC] = request.security(syminfo.tickerid, "60", [open[1], high[1], low[1], close[1]], lookahead=barmerge.lookahead_on)
+newH1 = ta.change(time("60")) != 0 and timeframe.isintraday and timeframe.in_seconds() <= 3600
+manOn = bar_index > 10 and time >= last_bar_time - manD * 86400000
+// Pulangkan: arah zone (1 BUY, -1 SELL), sentuhan, breakout, status (0 tunggu sentuh, 1 sudah sentuh)
+f_man(float a, float b) =>
+    var int role = 0
+    var int st = 0
+    int cf = 0
+    int bk = 0
+    if a > 0 and b > 0 and manOn
+        top = math.max(a, b)
+        bot = math.min(a, b)
+        if role == 0
+            role := close[1] > top ? 1 : close[1] < bot ? -1 : 0
+        else
+            near = role > 0 ? top : -bot
+            H = role > 0 ? high[1] : -low[1]
+            L = role > 0 ? low[1] : -high[1]
+            if st == 0 and L <= near
+                st := 1
+                cf := role
+            else if st == 1 and L > near and H >= near + 3 * close[1] / 1500
+                st := 0
+            if newH1 and f_brk(role, role > 0 ? bot : -top, hO, hH, hL, hC)
+                role := -role
+                st := 0
+                bk := role
+    [role, cf, bk, st]
+[r1, c1m, b1m, s1] = f_man(m1A, m1B)
+[r2, c2m, b2m, s2] = f_man(m2A, m2B)
+[r3, c3m, b3m, s3] = f_man(m3A, m3B)
+f_manLab(int z, int cf, int bk) =>
+    if cf != 0 and (isM5 or isM1)
+        t = (cf > 0 ? "BUY" : "SELL") + " zone " + str.tostring(z)
+        label.new(bar_index - 1, cf > 0 ? low[1] : high[1], t, style=cf > 0 ? label.style_label_up : label.style_label_down, color=colMan, textcolor=#0d1016, size=size.small)
+        alert("Zone Jurnal " + syminfo.ticker + ": " + t + " manual disentuh (dalam ujian)", alert.freq_once_per_bar)
+    if bk != 0
+        t = "Pecah " + str.tostring(z) + (bk > 0 ? " → BUY" : " → SELL")
+        label.new(bar_index - 1, bk > 0 ? high[1] : low[1], t, style=bk > 0 ? label.style_label_down : label.style_label_up, color=#ff9f43, textcolor=#0d1016, size=size.tiny)
+        alert("Zone Jurnal " + syminfo.ticker + ": " + t, alert.freq_once_per_bar)
+f_manLab(1, c1m, b1m)
+f_manLab(2, c2m, b2m)
+f_manLab(3, c3m, b3m)
+f_manBox(int z, float a, float b, int role) =>
+    var box q = na
+    if barstate.islast and a > 0 and b > 0
+        box.delete(q)
+        q := box.new(bar_index - math.min(bar_index, 150), math.max(a, b), bar_index + 12, math.min(a, b), border_color=colMan, bgcolor=color.new(colMan, 82), text="Zone " + str.tostring(z) + (role > 0 ? " BUY" : role < 0 ? " SELL" : ""), text_color=colMan, text_size=size.small, text_halign=text.align_right, text_valign=text.align_bottom)
+f_manBox(1, m1A, m1B, r1)
+f_manBox(2, m2A, m2B, r2)
+f_manBox(3, m3A, m3B, r3)
+
+
+// ============================ PALANG SNR ==================================
+// High atau low dengan srLen candle setiap sisi. Semua nilai dari candle yang sudah tutup ([1]).
+f_sr(int len) =>
+    float ph = ta.pivothigh(high, len, len)
+    float pl = ta.pivotlow(low, len, len)
+    float a  = ta.atr(14)
+    [ph[1] + a[1] * 0.15, pl[1] - a[1] * 0.15, time[len + 1], high[len + 1], low[len + 1]]
+f_keep(line[] a, line x, int most) =>
+    array.push(a, x)
+    if array.size(a) > most
+        line.delete(array.shift(a))
+var line[] srA = array.new_line()
+var line[] srB = array.new_line()
+[srHi, srLo, srT, srU, srD] = f_sr(srLen)
+if srOn and bar_index > srLen * 2 + 1
+    x = bar_index - srLen - 1
+    if not na(srHi)
+        f_keep(srA, line.new(x - 1, srHi, x + 1, srHi, color=color.new(colRes, 10), width=3), 300)
+    if not na(srLo)
+        f_keep(srA, line.new(x - 1, srLo, x + 1, srLo, color=color.new(colSup, 10), width=3), 300)
+[hrHi, hrLo, hrT, hrU, hrD] = request.security(syminfo.tickerid, "60", f_sr(srLen), lookahead=barmerge.lookahead_on)
+small = timeframe.isintraday and timeframe.in_seconds() < 3600
+if srH1 and small and ta.change(time("60")) != 0 and not na(hrT)
+    if not na(hrHi)
+        f_keep(srB, line.new(hrT, hrHi, hrT + 3600000, hrHi, xloc=xloc.bar_time, color=colRes, width=5), 150)
+        label.new(hrT + 1800000, hrHi, "H1", xloc=xloc.bar_time, style=label.style_label_down, color=color.new(colRes, 100), textcolor=colRes, size=size.small)
+    if not na(hrLo)
+        f_keep(srB, line.new(hrT, hrLo, hrT + 3600000, hrLo, xloc=xloc.bar_time, color=colSup, width=5), 150)
+        label.new(hrT + 1800000, hrLo, "H1", xloc=xloc.bar_time, style=label.style_label_up, color=color.new(colSup, 100), textcolor=colSup, size=size.small)
+
+
+// ============================ PANEL =======================================
+var table tb = table.new(position.top_right, 2, 13, bgcolor=color.new(#1a1f2b, 5), border_width=0, frame_color=#343b4c, frame_width=1)
+f_row(int r, string a, string b, color c) =>
+    table.cell(tb, 0, r, a, text_color=r == 0 ? #e6e9ef : #b4bbc8, text_size=size.small, text_halign=text.align_left)
+    table.cell(tb, 1, r, b, text_color=c, text_size=size.small, text_halign=text.align_right)
+f_manRow(int z, float a, float b, int role, int st) =>
+    if a > 0 and b > 0
+        f_row(9 + z, "Zone manual " + str.tostring(z) + (role > 0 ? " BUY" : role < 0 ? " SELL" : ""), role == 0 ? "price dalam zone" : st == 0 ? "tunggu sentuh" : "sudah sentuh", colMan)
+if showTb and okTf and barstate.islast
+    w = #e6e9ef
+    f_row(0, "Zone Jurnal 2.0", "DALAM UJIAN", #e0a93b)
+    f_row(1, "Zone SELL dekat", na(nS) ? "-" : str.tostring(nS, "0.00") + " · " + str.tostring(math.abs(nS - close) / PIP, "0") + " pips", colSell)
+    f_row(2, "Zone BUY dekat", na(nB) ? "-" : str.tostring(nB, "0.00") + " · " + str.tostring(math.abs(nB - close) / PIP, "0") + " pips", colBuy)
+    f_row(3, "Setup berjalan", nRun > 1 ? str.tostring(nRun) + " setup" : tRun, w)
+    f_row(4, inNews ? "News sekarang" : "News seterusnya", nxT + 2 * HR <= timenow ? "kalendar habis" : f_nName(array.get(gK, gp)) + " " + str.format_time(nxT, "d/M HH:mm", "Asia/Kuala_Lumpur"), inNews ? #ffb86b : w)
+    if array.size(R) >= 5
+        n1 = array.get(R, 1)
+        n2 = array.get(R, 2)
+        n = n1 + n2
+        net = array.get(R, 4) - spPip * n
+        f_row(5, "Rekod M5 dimuat", str.tostring(n, "0") + " setup", w)
+        f_row(6, "Sampai +" + str.tostring(tpP, "0"), n > 0 ? str.tostring(n1, "0") + " (" + str.tostring(100 * n1 / n, "0") + "%)" : "-", w)
+        f_row(7, "Cut loss", n2 > 0 ? str.tostring(n2, "0") + " · purata " + str.tostring(array.get(R, 3) / n2, "0") : "0", w)
+        f_row(8, "Bersih lepas spread", str.tostring(net, "0") + " pips · $" + str.tostring(net * lot * 10, "0.00"), net >= 0 ? #26a69a : #ef5350)
+    f_manRow(1, m1A, m1B, r1, s1)
+    f_manRow(2, m2A, m2B, r2, s2)
+    f_manRow(3, m3A, m3B, r3, s3)

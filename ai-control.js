@@ -305,5 +305,5 @@
     signals: () => sigs,
   };
   // first run after an update: the AI has no discovery yet, so study now instead of waiting 6 hours
-  setTimeout(() => { if (!P().disc && !A.replay) AI.learn(false); }, 9000);
+  setTimeout(() => { if (A.S.snrOn && !P().disc && !A.replay) AI.learn(false); }, 9000);
 })();

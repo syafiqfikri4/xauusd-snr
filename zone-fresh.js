@@ -50,7 +50,7 @@ const sessOf = (t) => { const h = new Date((t + 8 * H) * 1000).getUTCHours(); re
 function run(B, o, live) {
   o = Object.assign({ tp: 30, after: false, news: true }, o || {});
   let hi = 0;
-  const Q = hours(B), zones = [], sigs = [], skips = [], cuts = [], act = [];
+  const Q = hours(B), zones = [], sigs = [], skips = [], cuts = [], act = [], bars = [];
   const n = B.length, lastEnd = n ? B[n - 1].t + 300 : 0;
   // an hour is closed when a later candle exists or its last M5 candle is in
   const closed = (k) => k < Q.length - 1 || (Q.length && lastEnd >= Q[k].t + H);
@@ -95,7 +95,7 @@ function run(B, o, live) {
     const i = hi - N;
     if (i >= N) for (const d of [-1, 1]) {
       if (!piv(i, d)) continue;
-      const s = Q[i]; let m = s.a;
+      const s = Q[i]; let m = s.a; bars.push({ t: s.t, d, y: d < 0 ? s.h : s.l });
       for (let y = s.a; y < s.b; y++) if (d < 0 ? B[y].h > B[m].h : B[y].l < B[m].l) m = y;
       const z = { d, t: s.t, hi: s.h, lo: s.l, h5: B[m].h, l5: B[m].l, t5: B[m].t, brk: 0, arm: false, cnt: 0, used: 0, known: b.t + 300 };
       for (let y = m + 1; y <= q; y++) if (!z.arm) { if (z.cnt === 0 && B[y].c * d > near(z)) z.arm = true; } else if ((d > 0 ? B[y].l : -B[y].h) <= near(z)) { z.cnt++; z.arm = false; z.used = B[y].t; }
@@ -107,7 +107,7 @@ function run(B, o, live) {
     const hit = zones.filter((z) => z.arm && z.cnt === 0 && (z.d > 0 ? live.l : -live.h) <= near(z)).sort((x, y) => near(y) - near(x));
     for (const z of hit) touch(z, live, n);
   }
-  return { sigs, skips, cuts, zones, act, n, hours: Q.length, last: lastEnd };
+  return { sigs, skips, cuts, bars, zones, act, n, hours: Q.length, last: lastEnd };
 }
 // fresh zones (never touched again), same-direction overlaps merged into one, nearest to the price first
 function fresh(R, px, max, after) {
@@ -137,7 +137,20 @@ function grade(B, R) {
   }
   return out;
 }
-const core = { run, grade, TPS, fresh, hours, broke, newsAt, nextNews, NEWS, sessOf };
+// ATR 14 and EMA 50 of M5 candles
+function lines(B) {
+  const atr = [], ema = []; let a = 0, e = 0;
+  B.forEach((b, i) => { const p = i ? B[i - 1].c : b.o, tr = Math.max(b.h, p) - Math.min(b.l, p); a = i < 14 ? (a * i + tr) / (i + 1) : (a * 13 + tr) / 14; e = i ? e + (b.c - e) * 2 / 51 : b.c; atr.push(a); ema.push(e); });
+  return { atr, ema };
+}
+// the setup in the same shape as the SnR signals, so the panels and the AI Lab can read it
+function signals(B, R, tp) {
+  const { atr, ema } = lines(B);
+  const list = R.sigs.map((s) => ({ zf: true, raw: s, t: s.t, i: s.q, side: s.d, en: s.e, sl: s.far, tp1: s.e + s.d * tp * PIP, zoneLo: s.l5, zoneHi: s.h5, zoneTf: 'M5', fresh: !s.brk, lvl: 0, slPips: Math.abs(s.e - s.far) / PIP,
+    why: s.q > 0 && (s.e - ema[Math.min(s.q, B.length) - 1]) * s.d < 0 ? ['against EMA50'] : [], result: s.st ? { r: Math.round(s.pips), win: s.pips > 0, t: s.tx } : null }));
+  return { B, atr, ema, signals: list, closed: list.filter((s) => s.result), trades: list.filter((s) => !s.result) };
+}
+const core = { signals, run, grade, TPS, fresh, hours, broke, newsAt, nextNews, NEWS, sessOf };
 if (typeof module !== 'undefined' && module.exports) { module.exports = core; return; }
 window.ZoneCore = core;
 
@@ -146,10 +159,10 @@ const $ = (id) => document.getElementById(id), A = () => window.APP;
 const HIST = 5000, KEEP = 8000, COL = { h1: '#a78bfa', m5: '#f5d142', buy: '#26a69a', sell: '#ef5350', cut: '#ff6b6b', ok: '#4cc9b0', off: '#7d7a72' };
 const T = (ms, en) => (window.AI && AI.t ? AI.t(ms, en) : en);
 const LS = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full */ } } };
-const DEF = { on: true, nShow: 5, tp: 30, news: true, after: false, marks: true, alerts: true };
+const DEF = { on: true, nShow: 5, tp: 30, news: true, after: false, bars: true, marks: true, alerts: true };
 let O = Object.assign({}, DEF, LS.get('snr.zf', {}));
 const save = () => LS.set('snr.zf', O);
-let m5 = [], src = '', full = false, nextTry = 0, fetching = null, failed = '', R = null, runKey = '', told = null, used = [];
+let V = null, m5 = [], src = '', full = false, nextTry = 0, fetching = null, failed = '', R = null, runKey = '', told = null, used = [];
 const srcKey = () => (A().demo ? 'demo' : A().S.src + ':' + A().S.env);
 const demoSet = () => (window.Demo && Demo.state ? Demo.state.set : null);
 const idle = () => { const s = demoSet(); return !O.on && !(s && s.lnF); };
@@ -172,7 +185,7 @@ function feed() {
       if (key === srcKey()) { mergeIn(rows.filter((b) => b.done !== false)); full = true; failed = ''; if (m5.length && m5[m5.length - 1].t === last) nextTry = now + 60; }
     } catch (e) { failed = e.message || String(e); nextTry = now + 60; }
   })().finally(() => { fetching = null; });
-  return fetching.then(() => { if (key !== srcKey() || A().replay) return; A().refresh(); if (window.ZoneAI) ZoneAI.tick(); if (window.Demo && m5.length && m5[m5.length - 1].t !== last) Demo.onCompute(false); });
+  return fetching.then(() => { if (key !== srcKey() || A().replay) return; A().refresh(); if (window.ZoneAI) ZoneAI.tick(); if (m5.length && m5[m5.length - 1].t !== last) { A().panel(); if (window.Demo) Demo.onCompute(false); if (window.AI) AI.onCompute(!last); } });
 }
 async function ready() { if (A().replay || idle()) return; await feed(); compute(); }
 // candles after the last stored M5 candle, built from the live M1 candles: the finished ones and the one still forming
@@ -195,7 +208,7 @@ const reach = (z, b) => z.arm && z.cnt === 0 && (z.d > 0 ? b.l <= z.h5 : b.h >= 
 function compute() {
   const a = A(); if (!a) return;
   feed();
-  if (idle()) { R = null; runKey = ''; card(); return; }
+  if (idle()) { R = V = null; runKey = ''; card(); return; }
   const tf = a.S.tf, view = a.view, lastV = view[view.length - 1];
   let bars = m5, live = null;
   if (a.replay && lastV) { const end = lastV.t + SnR.TF_SEC[tf]; bars = m5.filter((b) => b.t + 300 <= end); } else {
@@ -207,7 +220,7 @@ function compute() {
   const key = [src, bars.length, L && L.t, a.replay, JSON.stringify(O), live ? live.t : 0, touched].join('|');
   if (key === runKey && !touched) { card(); return; }
   runKey = key;
-  R = bars.length > 100 ? run(bars, O, live) : null; used = bars;
+  R = bars.length > 100 ? run(bars, O, live) : null; used = bars; V = R ? signals(bars, R, O.tp) : null;
   if (R && !a.replay) tell();
   card();
 }
@@ -223,10 +236,10 @@ function tell() {
 }
 function tick() {
   const px = A().view.length ? A().view[A().view.length - 1].c : 0;
-  if (R && O.on) for (const s of R.act) { const el = document.querySelector('[data-zfp="' + s.t + '"]'), fl = Math.round((px - s.e) * s.d / PIP); if (el) { el.textContent = (fl >= 0 ? '+' : '') + fl + ' pips'; el.className = fl >= 0 ? 'pos' : 'neg'; } }
+  if (R && O.on) for (const s of R.act) { const fl = Math.round((px - s.e) * s.d / PIP); for (const el of document.querySelectorAll('[data-zfp="' + s.t + '"]')) { el.textContent = (fl >= 0 ? '+' : '') + fl + ' pips'; el.className = fl >= 0 ? 'pos' : 'neg'; } }
   const f = feed(); if (f || idle() || !R) return f;
   const lb = liveBars(), L = lb[lb.length - 1];
-  if (L && R.zones.some((z) => reach(z, L))) { compute(); A().redraw(); if (window.Demo) Demo.onCompute(false); }
+  if (L && R.zones.some((z) => reach(z, L))) { compute(); A().panel(); A().redraw(); if (window.Demo) Demo.onCompute(false); }
   return f;
 }
 // ---------- for the demo account ----------
@@ -289,6 +302,17 @@ function draw(c) {
     ctx.fillStyle = 'rgba(160,160,170,0.13)'; ctx.fillRect(x0, 0, Math.max(3, x1 - x0), c.h);
     if (sec <= 900) { ctx.font = c.font(11, 600); ctx.fillStyle = '#c9c6bd'; ctx.fillText(w.name + ' · skip', Math.max(4, x0 + 4), c.h - 24); }
   }
+  // SnR bars (palang): the chart's own small bars, and thicker H1 bars on smaller timeframes
+  if (O.bars) {
+    const own = !A().S.snrOn && A().S.shSR !== false && A().res ? A().res.srBars : [], x = (i) => { const b = c.bars[i]; return b ? X(b.t) : null; }, sp = (X(tl) - X(tl - 20 * sec)) / 20 || 6;
+    for (const b of own) { const m = x(b.i), y = Y(b.y); if (m == null || y == null || m < -20 || m > right + 20) continue; ctx.strokeStyle = c.rgba(b.up ? COL.buy : COL.sell, 0.9); ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(m - sp, y); ctx.lineTo(m + sp, y); ctx.stroke(); }
+    if (sec < 3600) for (const b of R.bars) {
+      const x0 = X(b.t), x1 = X(b.t + 3600), y0 = Y(b.y); if (b.t < t0 || x0 == null || x1 == null || y0 == null || x1 < 0 || x0 > right) continue;
+      const col = b.d > 0 ? COL.buy : COL.sell, y = y0 + (b.d > 0 ? 9 : -9);
+      ctx.strokeStyle = col; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(Math.max(x1, x0 + 8), y); ctx.stroke();
+      ctx.font = c.font(11, 700); ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.fillText('H1', (x0 + Math.max(x1, x0 + 8)) / 2, b.d > 0 ? y + 14 : y - 6); ctx.textAlign = 'left';
+    }
+  }
   // nearest fresh zones + zones of running setups
   const names = [];
   for (const q of fresh(R, px, O.nShow, O.after)) {
@@ -300,6 +324,10 @@ function draw(c) {
   for (const s of list) {
     const run_ = !s.st, x1 = run_ ? end : X(s.tx); if (x1 == null) continue;
     box(X(s.zt), x1, s.hi, s.lo, COL.h1, run_ ? 0.12 : 0.06, run_ ? 0.75 : 0.35); box(X(s.z5), x1, s.h5, s.l5, COL.m5, run_ ? 0.22 : 0.1, run_ ? 0.9 : 0.45);
+    if (run_ && A().S.shLines !== false) for (const [p, col, txt, dash] of [[s.e, '#FFEB3B', 'ENTRY ', []], [s.e + s.d * O.tp * PIP, '#00E676', 'TP +' + O.tp + ' ', [5, 4]]]) {
+      const y = Y(p), x0 = Math.max(0, X(s.t)); if (y == null) continue;
+      ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(end, y); ctx.stroke(); ctx.setLineDash([]); names.push({ y, col, t: txt + p.toFixed(2) });
+    }
     if (run_) {
       const y = Y(s.far), x0 = Math.max(0, X(s.t)); if (y == null) continue;
       ctx.strokeStyle = COL.cut; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(end, y); ctx.stroke(); ctx.setLineDash([]);
@@ -317,29 +345,37 @@ function draw(c) {
   for (const s of R.skips.slice(-25)) if (s.news) mark(s.t, s.e, s.d > 0, s.news + ': skip', COL.off, '#fff');
   const xs = sec >= 3600;
   const D = window.Demo && !A().replay ? Demo.state : { open: [], closed: [] }, same = (L, s) => L.some((x) => x.mode === LANE.mode && x.side === s.d && Math.abs(x.t - s.t) < 300);   // the demo marks its own trades
+  const lastV = V && V.signals[V.signals.length - 1], ai = lastV && window.AI ? AI.signalInfo(lastV) : null;
+  // candle 1 check of the AI study, next to the newest entries (M5 chart)
+  if (V && window.AI && sec === 300) for (const v of V.signals.slice(-25)) {
+    const k = AI.signalInfo(v), b = k && k.c1 != null ? at(v.t + 300) : null; if (!b) continue;
+    const x = X(b.t), y = v.side > 0 ? Y(b.h) - 8 : Y(b.l) + 16; ctx.font = c.font(13, 700); ctx.fillStyle = k.c1 ? '#00E676' : '#ff6b6b'; ctx.textAlign = 'center'; ctx.fillText(k.c1 ? '✓' : '✗', x, y); ctx.textAlign = 'left';
+  }
   for (const s of list) {
-    if (!same(D.open, s)) mark(s.t, s.e, s.d > 0, (s.d > 0 ? 'BUY' : 'SELL') + (xs ? '' : ' ' + s.e.toFixed(2)), s.d > 0 ? COL.buy : COL.sell, '#fff');
+    if (!same(D.open, s)) mark(s.t, s.e, s.d > 0, (s.d > 0 ? 'BUY' : 'SELL') + (xs ? '' : ' ' + s.e.toFixed(2)) + (ai && lastV.raw === s ? ' · AI ' + ai.up + '/' + ai.n + (ai.skip ? ' skip' : '') + (ai.news ? ' · 📰 ' + ai.news : '') : ''), s.d > 0 ? COL.buy : COL.sell, '#fff');
     if (same(D.closed, s)) continue;
     if (s.st === 1 && !xs) mark(s.tx - 300, 0, s.d < 0, '✓ +' + O.tp, COL.ok, '#10201d');
     if (s.st === 2) mark(s.tx - 300, 0, s.d < 0, 'Cut loss ' + Math.round(s.pips), '#7f1d1d', '#ffd9d6');
   }
 }
+// a setting changed: new zones, panels and AI study
+function again() { A().refresh(); A().panel(); if (window.AI) AI.onCompute(true); }
 // ---------- settings ----------
-const fill = (o) => { $('zf_nShow').value = o.nShow; $('zf_tp').value = String(o.tp); for (const k of ['news', 'after', 'marks', 'alerts']) $('zf_' + k).checked = !!o[k]; $('zf_snr').checked = !!A().S.snrOn; $('zf_zj').checked = !!(window.ZJ && ZJ.on); };
+const fill = (o) => { $('zf_nShow').value = o.nShow; $('zf_tp').value = String(o.tp); for (const k of ['bars', 'news', 'after', 'marks', 'alerts']) $('zf_' + k).checked = !!o[k]; $('zf_snr').checked = !!A().S.snrOn; $('zf_zj').checked = !!(window.ZJ && ZJ.on); };
 $('zfOpen').addEventListener('click', () => { fill(O); if (!$('zfDlg').open) $('zfDlg').showModal(); });
 $('zfEye').addEventListener('click', () => { O.on = !O.on; save(); A().refresh(); });
 $('zfCancel').addEventListener('click', () => $('zfDlg').close());
 $('zfDefaults').addEventListener('click', () => fill(DEF));
 $('zfForm').addEventListener('submit', (e) => {
   e.preventDefault();
-  for (const k of ['news', 'after', 'marks', 'alerts']) O[k] = $('zf_' + k).checked;
+  for (const k of ['bars', 'news', 'after', 'marks', 'alerts']) O[k] = $('zf_' + k).checked;
   O.nShow = Math.max(1, Math.min(20, Math.round(+$('zf_nShow').value) || 5)); O.tp = +$('zf_tp').value || 30;
   save(); told = null; $('zfDlg').close();
   if ($('zf_snr').checked !== !!A().S.snrOn) $('snrEye').click();
   if (window.ZJ && $('zf_zj').checked !== !!ZJ.on) $('zjEye').click();
-  A().refresh();
+  again();
 });
 for (const id of ['zfOpen', 'zfEye']) for (const ev of ['pointerdown', 'pointerup', 'touchstart', 'mousedown']) $(id).addEventListener(ev, (e) => e.stopPropagation());
-window.ZF = { compute, draw, tick, ready, entries, cutAt, newsAt, get on() { return O.on; }, get opt() { return O; }, setTp(v) { O.tp = v; save(); A().refresh(); }, get state() { return { m5, R, full, failed }; } };
+window.ZF = { get view() { return V; }, compute, draw, tick, ready, entries, cutAt, newsAt, get on() { return O.on; }, get opt() { return O; }, setTp(v) { O.tp = v; save(); again(); }, get state() { return { m5, R, full, failed }; } };
 if (window.APP && window.APP.bars.length) window.APP.refresh();
 })();

@@ -22,6 +22,8 @@ if (!S.v22) { S.tables = false; S.v22 = 1; save(); } // info box moved to the si
 // v41: the app follows one setup, Zone Fresh. SnR Gold and Zone Jurnal v1 are hidden, not deleted: their eye buttons bring them back
 if (!S.v41) { S.snrOn = false; S.v41 = 1; save(); const zj = store.get('snr.zj', {}); zj.on = false; store.set('snr.zj', zj); }
 
+if (S.auxOn === undefined) { S.auxOn = true; save(); }   // v42: trendlines + EMA50 have their own eye button
+
 // ---------- state ----------
 let allBars = [];   // live chart TF data, incl. forming bar
 let bars = [];      // what the chart shows (all live bars, or bars up to the replay point)
@@ -180,12 +182,29 @@ function drawTables(right, plotH) {
   if (!S.tables || !res) return;
   const I = res.info;
   const up = I.upNow;
+  if (!S.snrOn && window.ZF) {
+    drawTable([{ cells: [{ t: 'Zone Fresh | zones H1 + M5 | exit: +' + ZF.opt.tp + ' pips', c: '#FFFFFF' }] }, { cells: [{ t: up ? 'Trend: up (above EMA50)' : 'Trend: down (below EMA50)', c: up ? TV.lime : TV.red }] },
+      { cells: [{ t: 'Open trades: ' + (ZF.view ? ZF.view.trades.length : 0) + ' | ' + (I.inSess ? 'in session' : 'out of session (higher risk)'), c: '#FFFFFF' }] }], right - 4, 4, true, false);
+    return;
+  }
   drawTable([
     { cells: [{ t: 'SnR Gold v10.1 | ' + S.mode + ' | zones ' + I.nmA + (I.bOn ? ' + ' + I.nmB : '') + ' | exit: ' + S.exitMode, c: '#FFFFFF' }] },
     { cells: [{ t: up ? 'Trend: up (above EMA50). BUY = lower risk' : 'Trend: down (below EMA50). SELL = lower risk', c: up ? TV.lime : TV.red }] },
     { cells: [{ t: I.inZone ? 'IN ZONE · wait for rejection' : 'Not in a zone', c: I.inZone ? TV.yellow : '#B2B5BE' }] },
     { cells: [{ t: 'Open trades: ' + res.trades.length + ' | ' + (I.inSess ? 'in session' : 'out of session (higher risk)'), c: '#FFFFFF' }] },
   ], right - 4, 4, true, false);
+}
+// trendlines: part of the chart tools, shown with every setup
+function drawTrend(ts) {
+  const X = (i) => ts.logicalToCoordinate(i), Y = (p) => cs.priceToCoordinate(p);
+  for (const l of (S.shTL ? res.tlines : [])) {
+    const x1 = X(l.x1), x2 = X(l.x2), y1 = Y(l.y1), y2 = Y(l.y2);
+    if ([x1, x2, y1, y2].some((v) => v == null)) continue;
+    const c = l.up ? TV.teal : TV.red;
+    ctx.strokeStyle = l.broken ? rgba(c, 0.45) : c; ctx.lineWidth = l.broken ? 1 : 2; ctx.setLineDash([6, 4]);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+  ctx.setLineDash([]);
 }
 function drawIndicator(ts, right, h) {
   const X = (i) => ts.logicalToCoordinate(i);
@@ -197,14 +216,6 @@ function drawIndicator(ts, right, h) {
     if (x1 == null || x2 == null || y == null || x2 < 0 || x1 > right) continue;
     ctx.strokeStyle = rgba(b.up ? TV.teal : TV.red, 0.9);
     ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
-  }
-  // trendlines
-  for (const l of (S.shTL ? res.tlines : [])) {
-    const x1 = X(l.x1), x2 = X(l.x2), y1 = Y(l.y1), y2 = Y(l.y2);
-    if ([x1, x2, y1, y2].some((v) => v == null)) continue;
-    const c = l.up ? TV.teal : TV.red;
-    ctx.strokeStyle = l.broken ? rgba(c, 0.45) : c; ctx.lineWidth = l.broken ? 1 : 2; ctx.setLineDash([6, 4]);
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
   }
   ctx.setLineDash([]);
   // zones: box from the swing candle, extended right; label right of the last bar
@@ -357,6 +368,7 @@ function draw() {
   drawNews(ts, right, h);
   if (window.ZF) drawZones(window.ZF, ts, right, h);
   if (window.ZJ) drawZones(window.ZJ, ts, right, h);
+  if (res && (S.snrOn || S.auxOn)) drawTrend(ts);
   if (res && S.snrOn) { drawIndicator(ts, right, h); drawAiSetups(ts, right); }
   if (window.Demo && !replay) {
     const X = (t) => { let lo = 0, hi = bars.length - 1; if (hi < 0 || t < bars[0].t) return null; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (bars[m].t <= t) lo = m; else hi = m - 1; } return ts.logicalToCoordinate(lo); };
@@ -1385,7 +1397,7 @@ function compute(initial) {
   if (window.ZF) window.ZF.compute();
   if (window.ZJ) window.ZJ.compute();
   cs.setData(seriesData(bars));
-  emaS.applyOptions({ visible: S.snrOn });
+  emaS.applyOptions({ visible: S.snrOn || S.auxOn });
   emaS.setData(closed.map((b, i) => (isNaN(res.ema[i]) ? null : { time: b.t + OFF, value: res.ema[i] })).filter(Boolean));
   snrMarks();
   for (const pl of priceLines) cs.removePriceLine(pl);
@@ -1428,7 +1440,46 @@ function tMy(t) {
 const pct = (w, n) => (n ? Math.round(w * 100 / n) + '%' : '-');
 const rr = (r, n) => (n ? `<span class="${r >= 0 ? 'pos' : 'neg'}">${r >= 0 ? '+' : ''}${r.toFixed(1)}</span>` : '-');
 
+// the side panel for Zone Fresh: same cards as for SnR Gold, filled with this setup (results in pips after spread)
+function freshStats(V) {
+  const sp = window.Demo ? Demo.state.set.spread || 3 : 3, days = [], weeks = [], bk = (L, k) => L.find((x) => x.key === k) || (L.push({ key: k, s: 0, n: 0, w: 0, r: 0 }), L[L.length - 1]);
+  for (let i = 0; i < V.B.length; i += 6) { bk(days, SnR.dayKey(V.B[i].t)); bk(weeks, SnR.weekKey(V.B[i].t)); }
+  const tot = { s: V.signals.length, n: 0, w: 0, r: 0, gw: 0, gl: 0 }, grp = {};
+  const add = (o, r) => { o.n++; o.r += r; if (r > 0) o.w++; };
+  for (const q of V.signals) {
+    bk(days, SnR.dayKey(q.t)).s++; bk(weeks, SnR.weekKey(q.t)).s++; if (!q.result) continue;
+    const r = q.result.r - sp; add(tot, r); if (r > 0) tot.gw += r; else tot.gl -= r;
+    add(bk(days, SnR.dayKey(q.result.t - 1)), r); add(bk(weeks, SnR.weekKey(q.result.t - 1)), r);
+    for (const k of [q.raw.sess, q.side > 0 ? 'BUY' : 'SELL']) add(grp[k] = grp[k] || { n: 0, w: 0, r: 0 }, r);
+  }
+  return { sp, tot, grp, days: days.sort((a, b) => a.key - b.key).slice(-7), weeks: weeks.sort((a, b) => a.key - b.key).slice(-3) };
+}
+function renderFresh() {
+  const V = ZF.view, O = ZF.opt, I = res.info, px = bars.length ? bars[bars.length - 1].c : 0, max = 4;
+  const row = (l, v, c) => `<div class="row"><span>${l}</span><span${c ? ' ' + c : ''}>${v}</span></div>`, mute = 'style="color:var(--mute)"', sd = (x) => (x > 0 ? 'BUY' : 'SELL');
+  const st = V ? freshStats(V) : null, open = V ? V.trades : [], inZ = V && (open.some((q) => px >= q.raw.lo && px <= q.raw.hi) || ZF.state.R.zones.some((z) => z.cnt === 0 && !z.brk && px >= z.lo && px <= z.hi));
+  $('infoCard').innerHTML = `<div class="sigHead"><h3 style="margin:0">Chart info</h3><span class="tag" style="background:#3a2f17;color:#f0d79a">${esc(S.mode)}</span></div>` + row('Zones', 'H1 + M5') + row('Exit', '+' + O.tp + ' pips') + row('Trend', I.upNow ? 'Up · above EMA50' : 'Down · below EMA50', `class="${I.upNow ? 'pos' : 'neg'}"`)
+    + row('Zone', inZ ? 'IN ZONE' : 'Not in a zone', `style="color:${inZ ? '#FFEB3B' : 'var(--mute)'}"`) + row('Session', I.inSess ? 'In session' : 'Out of session (higher risk)') + row('Open trades', open.length + ' / ' + max);
+  const sc = $('sigCard'), L = V && V.signals[V.signals.length - 1];
+  if (L) {
+    sc.className = 'card sig ' + (L.side > 0 ? 'buy' : 'sell');
+    sc.innerHTML = `<div class="sigHead"><b>${sd(L.side)} LIMIT · M5</b><span class="tag">${L.result ? (L.result.r > 0 ? '+' : '') + L.result.r + ' PIPS' : 'RUNNING'}</span></div><div class="small">First touch of a fresh ${L.side > 0 ? 'support' : 'resistance'} zone · ${tMy(L.t)}</div>
+      <div class="lv mono"><span>Entry ${fmt(L.en)}</span><span class="pos">TP ${fmt(L.tp1)}</span></div><div class="small">Cut loss: only when an H1 candle closes broken past ${fmt(L.sl)} (${Math.round(L.slPips)} pips away)</div>`;
+  } else { sc.className = 'card'; sc.innerHTML = '<p class="small" style="margin:0">No signal in this data yet.</p>'; }
+  $('openH').textContent = `Open trades (${open.length} / ${max})`;
+  $('openList').innerHTML = open.slice().reverse().map((q) => { const f = Math.round((px - q.en) * q.side * 10); return row(sd(q.side) + ' ' + fmt(q.en) + ' · ' + tMy(q.t), (f >= 0 ? '+' : '') + f + ' pips', `data-zfp="${q.t}" class="${f >= 0 ? 'pos' : 'neg'}"`); }).join('') || '<p class="hint">None.</p>';
+  if (!V) { $('stats').innerHTML = ''; $('statsNote').textContent = 'Loading M5 candles…'; $('hist').innerHTML = ''; return; }
+  const P = (o) => (o.n ? `<span class="${o.r >= 0 ? 'pos' : 'neg'}">${o.r >= 0 ? '+' : ''}${Math.round(o.r)}</span>` : '-'), D = st.days, W = st.weeks, rows = [], line = (n, o) => rows.push([n, o.s == null ? '' : o.s, o.n, pct(o.w, o.n), P(o)]);
+  for (let i = D.length - 1; i >= 0; i--) line((i === D.length - 1 ? 'Today ' : '') + (D[i].key % 100) + '/' + (Math.floor(D[i].key / 100) % 100), D[i]);
+  for (let i = W.length - 1; i >= 0; i--) line(i === W.length - 1 ? 'This week' : 'Week -' + (W.length - 1 - i), W[i]);
+  for (const k of ['Asia', 'London', 'New York', 'Late', 'BUY', 'SELL']) line(k, st.grp[k] || { n: 0, w: 0, r: 0 });
+  line('All', st.tot);
+  $('stats').innerHTML = '<tr><th></th><th>Signal</th><th>Trade</th><th>Win</th><th>Net pips</th></tr>' + rows.map((r) => '<tr>' + r.map((c) => `<td>${c}</td>`).join('') + '</tr>').join('');
+  $('statsNote').textContent = `Zone Fresh on loaded M5 data (${tMy(V.B[0].t)} to now), after ${st.sp} pips spread. PF ${st.tot.gl > 0 ? (st.tot.gw / st.tot.gl).toFixed(2) : '-'}. Too few trades to trust this win rate: see the two-year record in the Zone Fresh card.`;
+  $('hist').innerHTML = V.signals.slice(-10).reverse().map((q) => row(tMy(q.t) + ' ' + sd(q.side) + ' ' + fmt(q.en), q.result ? (q.result.win ? 'Win +' : 'Loss ') + q.result.r + ' pips' : 'Open', q.result ? `class="${q.result.win ? 'pos' : 'neg'}"` : mute)).join('') || '<p class="hint">None.</p>';
+}
 function renderPanel() {
+  if (!S.snrOn && window.ZF) { renderFresh(); return; }
   const I = res.info;
   $('infoCard').innerHTML = `<div class="sigHead"><h3 style="margin:0">SnR Gold v10.1</h3><span class="tag" style="background:#3a2f17;color:#f0d79a">${esc(S.mode)}</span></div>
     <div class="row"><span>Zones</span><span>${esc(I.nmA + (I.bOn ? ' + ' + I.nmB : ''))}</span></div>
@@ -1547,7 +1598,10 @@ $('indDefaults').addEventListener('click', () => {
 });
 $('indOpen').addEventListener('click', openInd);
 function snrEye() { document.documentElement.classList.toggle('noSnr', !S.snrOn); $('snrEye').classList.toggle('off', !S.snrOn); $('snrEye').setAttribute('aria-pressed', String(S.snrOn)); }
-$('snrEye').addEventListener('click', () => { S.snrOn = !S.snrOn; save(); snrEye(); snrMarks(); emaS.applyOptions({ visible: S.snrOn }); draw(); if (S.snrOn && window.AI && res) window.AI.onCompute(true); });
+function auxEye() { $('auxEye').classList.toggle('off', !S.auxOn); $('auxEye').setAttribute('aria-pressed', String(S.auxOn)); }
+$('auxEye').addEventListener('click', () => { S.auxOn = !S.auxOn; save(); auxEye(); emaS.applyOptions({ visible: S.snrOn || S.auxOn }); draw(); });
+auxEye();
+$('snrEye').addEventListener('click', () => { S.snrOn = !S.snrOn; save(); snrEye(); snrMarks(); emaS.applyOptions({ visible: S.snrOn || S.auxOn }); draw(); if (res) renderPanel(); if (window.AI && res) window.AI.onCompute(true); });
 snrEye();
 $('indBtn').addEventListener('click', openInd);
 function openSettings() {
@@ -1588,7 +1642,7 @@ window.APP = {
   get spread() { return S.src === 'sifting' && Date.now() - liveSprAt < 30e3 ? liveSpr : null; },
   get closedBars() { return bars.filter((b) => b.done !== false); },
   get view() { return bars; },
-  tMy, notify,
+  tMy, notify, panel() { if (res) renderPanel(); },
   redraw: () => requestAnimationFrame(draw),
   // recolour and redraw without running the SnR engine again (Zone Jurnal has new data or settings)
   refresh() { if (!bars.length) return; if (window.ZF) window.ZF.compute(); if (window.ZJ) window.ZJ.compute(); cs.setData(seriesData(bars)); requestAnimationFrame(draw); },

@@ -43,7 +43,7 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = { study,
 const A = window.APP, C = window.ZoneCore;
 if (!A || !C) return;
 const T = (ms, en) => (window.AI && AI.t ? AI.t(ms, en) : en);
-let S = { extra: [], blocked: [], rules: [], res: null, at: 0, tp: 0 };
+let S = { mode: 'auto', sugg: [], log: [], extra: [], blocked: [], rules: [], res: null, at: 0, tp: 0 };
 try { S = Object.assign(S, JSON.parse(localStorage.getItem('snr.zoneAI') || '{}')); } catch (e) { /* start empty */ }
 const save = () => { try { localStorage.setItem('snr.zoneAI', JSON.stringify(S)); } catch (e) { /* storage full */ } };
 const HISTORY = (window.ZONE_HISTORY || []).map((r) => ({ t: r[0], d: r[1], size: r[2], age: r[3], trend: r[4] ? 'with' : 'against', sess: r[5], p: r.slice(6) }));
@@ -59,8 +59,13 @@ function collect() {
 function learn() {
   const rows = HISTORY.concat(S.extra); if (rows.length < 100) return null;
   const sp = window.Demo ? Demo.state.set.spread || 3 : 3, old = S.rules, r = study(rows, ZF.opt.tp, sp, S.blocked);
-  S.res = r; S.rules = r.rules; S.at = Math.floor(Date.now() / 1000); S.tp = ZF.opt.tp; save();
-  const added = r.rules.filter((x) => !old.some((y) => y.k === x.k && y.v === x.v)), removed = old.filter((x) => !r.rules.some((y) => y.k === x.k && y.v === x.v));
+  S.res = r;
+  const same = (x) => (y) => y.k === x.k && y.v === x.v;
+  // Auto applies what passed; the other modes keep only what the trader applied, and only while it still passes
+  S.rules = S.mode === 'auto' ? r.rules : old.filter((x) => r.rules.some(same(x))); S.sugg = r.rules.filter((x) => !S.rules.some(same(x)));
+  S.at = Math.floor(Date.now() / 1000); S.tp = ZF.opt.tp; save();
+  const added = S.rules.filter((x) => !old.some((y) => y.k === x.k && y.v === x.v)), removed = old.filter((x) => !S.rules.some(same(x)));
+  for (const x of added) note('Guna: ' + 'Skip ' + name(x)); for (const x of removed) note('Buang: ' + name(x)); if (added.length || removed.length) save();
   for (const x of added) if (window.AI && AI.notify) AI.notify('AI: ' + ruleText(x), 'zai-' + x.k + x.v);
   return { added, removed, res: r };
 }
@@ -70,10 +75,11 @@ function name(g) {
     age: ['umur zone ' + v, 'zone age ' + v], size: { S: ['zone H1 kecil', 'small H1 zone'], M: ['zone H1 sederhana', 'medium H1 zone'], L: ['zone H1 besar', 'large H1 zone'] }[v], day: g.k === 'day' ? ['hari ' + DAYS[v][0], DAYS[v][1]] : null }[g.k];
   return T(n[0], n[1]);
 }
+const note = (s) => { S.log.unshift({ at: Date.now(), s }); S.log = S.log.slice(0, 20); };
 const ruleText = (g) => T('Langkau Zone Fresh bila ', 'Skip Zone Fresh when ') + name(g);
 // reason to leave out this entry, or null
 function skip(s) {
-  if (!S.rules.length || !S.res) return null;
+  if (S.mode === 'manual' || !S.rules.length || !S.res) return null;
   const f = feat(s, S.res.q), g = S.rules.find((x) => f[x.k] === x.v); return g ? T('Penapis AI: ', 'AI filter: ') + ruleText(g) : null;
 }
 function tick() { const add = collect(); if (!S.res || S.tp !== ZF.opt.tp || (add && Date.now() / 1000 - S.at > 3600) || Date.now() / 1000 - S.at > DAY) learn(); }
@@ -87,22 +93,44 @@ function cardHtml(O) {
     <p class="hint" style="margin:4px 0 0">${T(`Pips selepas spread ${sp}. `, `Pips after ${sp} spread. `)}🤖 ${!res ? '' : S.rules.length ? A.esc(ruleText(S.rules[0])) : res.sug ? T(`AI cadang tutup di +${res.sug.tp} (tunggu Setuju).`, `AI suggests closing at +${res.sug.tp} (waits for Agree).`) : T('AI belum jumpa penambahbaikan yang lulus data baru.', 'The AI has found no improvement that passes new data yet.')}</p>`;
 }
 // section of the AI report tab
-function html() {
+function ideas() {
   const r = S.res; if (!r) return `<div class="aiCard"><p class="aiNote">${T('AI belum kaji setup ini lagi.', 'The AI has not studied this setup yet.')}</p></div>`;
   let h = `<div class="aiCard"><h3>${T('AI kaji Zone Fresh sahaja', 'The AI studies Zone Fresh only')}</h3><p class="aiNote">${r.n} setup · ${ymd(r.from)} → ${ymd(r.to)} · ${T(S.extra.length + ' dari app kau', S.extra.length + ' from your app')}. ${T('Belajar dari 70% lama, semak pada 30% baru.', 'Learns on the older 70%, checks on the newest 30%.')}</p>`;
   h += S.rules.length ? S.rules.map((g, i) => `<div class="dmRow"><span>${A.esc(ruleText(g))}<br><span class="aiNote">${T('data lama', 'old')} ${sg(g.a)} · ${T('data baru', 'new')} ${sg(g.b)} pips</span></span><button class="aiBtn" type="button" data-zai-cancel="${i}">${T('Batal', 'Cancel')}</button></div>`).join('')
     : `<p class="aiP">${T(`<b>Tiada penapis lulus.</b> ${r.tried} idea diuji.`, `<b>No filter passed.</b> ${r.tried} ideas tested.`)}</p>`;
   h += `<table class="aiT"><tr><th>${T('Idea terbaik', 'Best ideas')}</th><th>${T('Data lama', 'Old')}</th><th>${T('Data baru', 'New')}</th></tr>${r.top.map((g) => `<tr><td style="text-align:left">${T('Langkau ', 'Skip ')}${A.esc(name(g))}</td><td class="${cl(g.a)}">${sg(g.a)}</td><td class="${cl(g.b)}">${sg(g.b)}</td></tr>`).join('')}</table>
     <p class="aiNote">${T(`Pips yang berubah. Kena lebih +${Math.round(r.bar)} pada data lama (had nasib semata-mata) dan positif pada data baru.`, `Change in pips. Must beat +${Math.round(r.bar)} on old data (what luck alone finds) and be positive on new data.`)}</p></div>`;
+  return h;
+}
+function exits() {
+  const r = S.res; if (!r) return '';
+  let h = '';
   h += `<div class="aiCard"><h3>${T('Tutup di mana', 'Where to close')}</h3><table class="aiT"><tr><th></th><th>${T('Capai', 'Reached')}</th><th>${T('Cut purata', 'Avg cut')}</th><th>${T('Lama', 'Old')}</th><th>${T('Baru', 'New')}</th></tr>${r.exits.map((e) => `<tr><td>+${e.tp}${e.tp === r.tp ? ' ●' : ''}</td><td>${e.w.toFixed(0)}%</td><td>${Math.round(e.cut)}</td><td class="${cl(e.a)}">${sg(e.a)}</td><td class="${cl(e.b)}">${sg(e.b)}</td></tr>`).join('')}</table>
     <p class="aiNote">${T('Pips bersih selepas spread. ● = yang dipakai sekarang.', 'Net pips after spread. ● = in use now.')}</p>${r.sug ? `<p class="aiP">${T(`AI cadang tutup di +${r.sug.tp} pips: lebih baik pada data lama dan baru.`, `The AI suggests closing at +${r.sug.tp} pips: better on old and new data.`)}${r.sug.b < 0 ? ' ' + T('Masih rugi, cuma kurang rugi.', 'Still losing, only less.') : ''}</p><div class="aiCardBtns" style="grid-template-columns:1fr 1fr"><button class="aiBtn pri" type="button" id="zaiYes">${T('Setuju', 'Agree')}</button><button class="aiBtn" type="button" id="zaiNo">${T('Tak setuju', 'Disagree')}</button></div>` : ''}</div>`;
   return h;
 }
+const html = () => ideas() + exits();
+// ---------- tabs and line of the AI Lab ----------
+const modeName = (m) => ({ manual: 'Manual', suggest: T('AI cadang', 'AI suggests'), auto: 'AI Auto' }[m]);
+const perMonth = () => (S.res ? S.res.n / Math.max(1, (S.res.to - S.res.from) / DAY / 30.4) : 0);
+const cardLine = () => `${T('Mod', 'Mode')}: <b>${modeName(S.mode)}</b> · ${perMonth().toFixed(0)} ${T('setup sebulan', 'setups a month')} · ${S.mode === 'manual' ? 0 : S.rules.length} ${T('penapis AI', 'AI filters')}${S.sugg.length ? ` · <span style="color:#b388ff">${S.sugg.length} ${T('cadangan', 'suggestions')}</span>` : ''}`;
+function ctlTab() {
+  let h = `<div class="aiCard"><h3>${T('Mod indicator', 'Indicator mode')}</h3><div class="aiTabs" style="margin:4px 0 8px">${['manual', 'suggest', 'auto'].map((m) => `<button type="button" data-zai-mode="${m}" class="${S.mode === m ? 'on' : ''}">${modeName(m)}</button>`).join('')}</div>
+    <p class="aiNote" style="margin:0">${S.mode === 'manual' ? T('Manual: semua setup ditunjuk. AI cuma kira setup serupa.', 'Manual: every setup is shown. The AI only counts similar ones.') : S.mode === 'suggest' ? T('AI cadang: AI cari keadaan yang selalu rugi. Tekan Guna kalau setuju.', 'AI suggests: the AI looks for conditions that keep losing. Tap Apply if you agree.') : T('AI Auto: AI langkau keadaan yang selalu rugi sendiri, hanya bila ia lulus data baru. Boleh Batal.', 'AI Auto: the AI skips losing conditions by itself, only when they pass on new data. You can cancel.')}</p></div>`;
+  if (!S.res) return h;
+  h += `<div class="aiCard"><div class="aiK"><div><b>${perMonth().toFixed(1)}</b><span>${T('setup sebulan', 'setups a month')}</span></div><div><b>${S.mode === 'manual' ? 0 : S.rules.length}</b><span>${T('penapis aktif', 'active filters')}</span></div><div><b class="${cl(S.res.net)}">${sg(S.res.net)}</b><span>${T('pips bersih, 2 tahun', 'net pips, 2 years')}</span></div></div><p class="aiNote">${T('AI tak akan langkau lebih separuh setup.', 'The AI never skips more than half of the setups.')}</p></div>`;
+  if (S.sugg.length && S.mode !== 'manual') h += `<div class="aiCard"><h3>${T('Cadangan AI', 'AI suggestions')}</h3>${S.sugg.map((g, i) => `<div class="dmRow"><span>${A.esc(ruleText(g))}<br><span class="aiNote">${T('data lama', 'old')} ${sg(g.a)} · ${T('data baru', 'new')} ${sg(g.b)} pips</span></span><button class="aiBtn" type="button" data-zai-use="${i}">${T('Guna', 'Apply')}</button></div>`).join('')}</div>`;
+  if (S.rules.length) h += `<div class="aiCard"><h3>${T('Penapis aktif', 'Active filters')}</h3>${S.rules.map((g, i) => `<div class="dmRow"><span>${A.esc(ruleText(g))}</span><button class="aiBtn" type="button" data-zai-cancel="${i}">${T('Batal', 'Cancel')}</button></div>`).join('')}</div>`;
+  if (S.log.length) h += `<div class="aiCard"><h3>${T('Log perubahan', 'Change log')}</h3>${S.log.slice(0, 8).map((e) => `<p class="aiP">• <span class="aiNote">${A.tMy(Math.floor(e.at / 1000))}</span> ${A.esc(e.s)}</p>`).join('')}</div>`;
+  return h;
+}
 function bind(rerender) {
+  document.querySelectorAll('[data-zai-mode]').forEach((b) => { b.onclick = () => { S.mode = b.dataset.zaiMode; note('Mod: ' + modeName(S.mode)); learn(); save(); rerender(); A.refresh(); }; });
+  document.querySelectorAll('[data-zai-use]').forEach((b) => { b.onclick = () => { const g = S.sugg[+b.dataset.zaiUse]; if (!g) return; S.rules.push(g); S.sugg = S.sugg.filter((x) => x !== g); note('Guna: Skip ' + name(g)); save(); rerender(); A.refresh(); }; });
   document.querySelectorAll('[data-zai-cancel]').forEach((b) => { b.onclick = () => { const g = S.rules[+b.dataset.zaiCancel]; if (!g) return; S.blocked.push(g.k + ':' + g.v); learn(); rerender(); A.refresh(); }; });
   const y = document.getElementById('zaiYes'), n = document.getElementById('zaiNo');
   if (y) y.onclick = () => { ZF.setTp(S.res.sug.tp); learn(); rerender(); };
   if (n) n.onclick = () => { S.blocked.push('tp:' + S.res.sug.tp); learn(); rerender(); };
 }
-window.ZoneAI = { tick, learn, skip, cardHtml, html, bind, ruleText, get state() { return S; } };
+window.ZoneAI = { tick, learn, skip, cardHtml, html, ideas, exits, ctlTab, cardLine, bind, ruleText, get state() { return S; } };
 })();

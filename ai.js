@@ -15,12 +15,18 @@
   let lang = LS.get('snr.aiLang', 'ms');
   const t = (ms, en) => (lang === 'ms' ? ms : en);
   // one study per chart timeframe + mode + price source, so switching TF keeps the other studies
-  const skey = () => A.S.tf + '|' + A.S.mode + '|' + (A.demo ? 'demo' : A.S.src);
+  // v42: with SnR Gold off, the whole AI Lab studies Zone Fresh (always on M5 candles)
+  const zf = () => !A.S.snrOn && !!window.ZF;
+  const view = () => (zf() ? ZF.view : A.res ? { B: A.view, atr: A.res.atr, signals: A.res.signals, closed: A.res.closed } : null);
+  const skey = () => zf() ? 'zf|' + ZF.opt.tp + (ZF.opt.after ? 'b' : '') + '|' + (A.demo ? 'demo' : A.S.src) : A.S.tf + '|' + A.S.mode + '|' + (A.demo ? 'demo' : A.S.src);
   let studies = LS.get('snr.aiStudies', {});
   const oldStudy = LS.get('snr.aiStudy', null);
   if (oldStudy && !Object.keys(studies).length) studies[oldStudy.tf + '|' + oldStudy.mode + '|' + (A.demo ? 'demo' : A.S.src)] = oldStudy;
   let study = studies[skey()] || null;
-  function pickStudy() { study = studies[skey()] || null; if (window.AINews) AINews.setStudy(study && study.news); return study; }
+  const fits = () => !!study && (zf() ? !!study.zf : study.tf === A.S.tf && study.mode === A.S.mode);
+  const lk = () => (zf() ? 'snr.zf' : 'snr.ai');       // log and updates are kept apart for the two setups
+  let shownFor = lk();
+  function pickStudy() { if (shownFor !== lk()) { shownFor = lk(); log = LS.get(lk() + 'Log', []); feed = LS.get(lk() + 'Feed', []); extraLesson = null; } study = studies[skey()] || null; if (window.AINews) AINews.setStudy(study && study.news); return study; }
   function saveStudy() {
     studies[skey()] = study;
     const keys = Object.keys(studies).sort((a, b) => studies[b].at - studies[a].at);
@@ -28,7 +34,7 @@
     LS.set('snr.aiStudies', studies);
     try { localStorage.removeItem('snr.aiStudy'); } catch (e) {}
   }
-  let log = LS.get('snr.aiLog', []);
+  let log = LS.get(lk() + 'Log', []);
   let learning = false, learnErr = '';
   let tab = 'learn';
   const warned = new Set();
@@ -36,6 +42,7 @@
   const pct = (x) => Math.round(x * 100) + '%';
   const themeVar = (v, d) => (getComputedStyle(document.documentElement).getPropertyValue(v) || '').trim() || d;
   const sR = (r) => (r >= 0 ? '+' : '') + r.toFixed(2) + 'R';
+  const rv = (x) => (zf() ? (x >= 0 ? '+' : '') + Math.round(x) + ' pips' : sR(x));
   const mytDate = (ms) => { const d = new Date(ms + 8 * 3600e3); return d.getUTCDate() + '/' + (d.getUTCMonth() + 1) + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 
   // gold is closed at the weekend; PAXG keeps trading thinly, so those candles are left out of the study
@@ -54,7 +61,7 @@
     { id: 'wide', ms: 'Masuk close, SL 0.3 ATR lebih jauh', en: 'Enter at close, SL 0.3 ATR wider' },
     { id: 'early', ms: 'Masuk close, keluar awal jika candle 1 lawan', en: 'Enter at close, exit early if candle 1 goes against' },
   ];
-  const mName = (id) => { const m = METHODS.find((x) => x.id === id); return m ? t(m.ms, m.en) : id; };
+  const mName = (id) => { if (id === 'touch') return t('Sentuhan pertama zone M5', 'First touch of the M5 zone'); const m = METHODS.find((x) => x.id === id); return m ? t(m.ms, m.en) : id; };
 
   // one trade, TP = 1R. Returns R after spread, or null when there are not enough bars yet
   function trade(B, i0, side, en, sl, spread) {
@@ -120,7 +127,7 @@
   }
   // the move: does price go 1.5 ATR our way before 1.5 ATR against (within 30 bars)?
   function outcome(B, atr, s) {
-    const i = s.i, a = atr[i], side = s.side, c = B[i].c;
+    const i = s.i, a = atr[i], side = s.side, c = s.zf ? s.en : B[i].c;
     if (i + 31 >= B.length) return null;
     let mae = 0, good = false;
     for (let k = i + 1; k <= i + 30; k++) {
@@ -132,7 +139,7 @@
     }
     const path = [];
     for (let k = i; k <= i + 20; k++) path.push(+((B[k].c - c) * side / a).toFixed(2));
-    return { good, dip: +(mae / a).toFixed(2), path, c1: (B[i + 1].c - c) * side > 0 };
+    return { good, dip: +(mae / a).toFixed(2), path, c1: (B[i + 1].c - B[i].c) * side > 0 };
   }
   const median = (arr) => { if (!arr.length) return 0; const v = arr.slice().sort((x, y) => x - y); return v[v.length >> 1]; };
 
@@ -175,10 +182,10 @@
     } finally { ctxBusy = false; }
   }
   function liveCx() {
-    const B = A.closedBars;
+    const Z = zf(), B = Z ? (ZF.view ? ZF.view.B : []) : A.closedBars, tf = Z ? 'M5' : A.S.tf;
     if (!ctxBars || !B.length || !window.AIContext) return null;
-    const key = B.length + ':' + B[B.length - 1].t + ':' + ctxAt + ':' + A.S.tf;
-    if (key !== lcxKey) { lcx = AIContext.build(B, A.S.tf, ctxBars); lcxKey = key; }
+    const key = B.length + ':' + B[B.length - 1].t + ':' + ctxAt + ':' + tf + Z;
+    if (key !== lcxKey) { lcx = AIContext.build(B, tf, ctxBars); lcxKey = key; }
     return lcx;
   }
   function tfMap() {
@@ -187,34 +194,42 @@
   }
 
   async function learn(manual) {
-    if (!manual && !A.S.snrOn) return;
     if (learning || A.replay) return;
     learning = true; learnErr = ''; render();
     try {
-      const { B, htf } = await fetchHistory();
-      const S = A.S, spread = +S.spreadUsd || 0;
-      const r = SnR.run(B, S.tf, htf, Object.assign({}, A.engSettings(), { showRisk: 2, rec: true }));
-      const atr = r.atr, items = [];
-      const cx = ctxBars && window.AIContext ? AIContext.build(B, S.tf, ctxBars) : null;
+      const Z = zf(), S = A.S, tf = Z ? 'M5' : S.tf, items = [], ME = Z ? [{ id: 'touch' }] : METHODS;
+      let B, r, cx = null; const spread = +S.spreadUsd || 0;
+      if (Z) {
+        B = (await A.get('M5', 20000)).filter((b) => b.done !== false);
+        while (ctxBusy) await new Promise((f) => setTimeout(f, 200));
+        await refreshCtx(true);
+        r = ZoneCore.signals(B, ZoneCore.run(B, ZF.opt), ZF.opt.tp);
+      } else {
+        const h = await fetchHistory(); B = h.B;
+        r = SnR.run(B, S.tf, h.htf, Object.assign({}, A.engSettings(), { showRisk: 2, rec: true }));
+      }
+      const atr = r.atr;
+      if (ctxBars && window.AIContext) cx = AIContext.build(B, tf, ctxBars);
       for (const s of r.signals) {
         const o = outcome(B, atr, s);
         if (!o) continue;
         const R = {};
-        for (const m of METHODS) { const v = runMethod(m.id, B, atr, s, spread); if (v != null) R[m.id] = +v.toFixed(3); }
+        if (Z) { if (!s.result) continue; R.close = R.touch = s.result.r - (window.Demo ? Demo.state.set.spread || 3 : 3); }   // pips after spread
+        else for (const m of METHODS) { const v = runMethod(m.id, B, atr, s, spread); if (v != null) R[m.id] = +v.toFixed(3); }
         if (R.close == null) continue;
-        items.push({ t: s.t, i: s.i, f: features(B, atr, s, cx), good: o.good, dip: o.dip, path: o.path, c1: o.c1, R, atrPips: atr[s.i] / 0.1, s: { sl: s.sl, zl: s.zoneLo, zh: s.zoneHi } });
+        items.push({ t: s.t, i: s.i, f: features(B, atr, s, cx), good: o.good, dip: o.dip, path: o.path, c1: o.c1, R, atrPips: atr[s.i] / 0.1, s: { sl: s.sl, zl: s.zoneLo, zh: s.zoneHi, en: Z ? s.en : B[s.i].c, tp: Z ? s.tp1 : null, zf: Z } });
       }
-      if (items.length < 20) throw new Error(t('Setup terlalu sedikit untuk dikaji (' + items.length + ').', 'Too few setups to study (' + items.length + ').'));
+      if (items.length < (Z ? 8 : 20)) throw new Error(t('Setup terlalu sedikit untuk dikaji (' + items.length + ').', 'Too few setups to study (' + items.length + ').'));
       const days = new Set(items.map((x) => Math.floor((x.t + 8 * 3600) / 86400))).size;
       const tradingDays = new Set(B.map((b) => Math.floor((b.t + 8 * 3600) / 86400))).size;
       // entry methods: learn on the older 75%, check on the newest 25% (unseen)
       const cut = Math.floor(items.length * 0.75);
       const stat = (list, id) => { const v = list.map((x) => x.R[id]).filter((x) => x !== undefined && x !== null); const n = v.length; return { n, w: n ? v.filter((x) => x > 0).length / n : 0, r: n ? v.reduce((a, b) => a + b, 0) / n : 0 }; };
-      const meth = METHODS.map((m) => ({ id: m.id, all: stat(items, m.id), train: stat(items.slice(0, cut), m.id), test: stat(items.slice(cut), m.id) }));
+      const meth = ME.map((m) => ({ id: m.id, all: stat(items, m.id), train: stat(items.slice(0, cut), m.id), test: stat(items.slice(cut), m.id) }));
       const base = meth[0];
       let best = base;
       for (const m of meth) if (m.train.n >= 20 && m.test.n >= 8 && m.train.r > best.train.r) best = m;
-      const adopted = best !== base && best.train.r > base.train.r + 0.02 && best.test.r > base.test.r ? best.id : 'close';
+      const adopted = best !== base && best.train.r > base.train.r + 0.02 && best.test.r > base.test.r ? best.id : base.id;
       // conditions (move quality)
       const good = items.filter((x) => x.good), bad = items.filter((x) => !x.good);
       const rate = (l) => (l.length ? l.filter((x) => x.good).length / l.length : 0);
@@ -228,7 +243,7 @@
       for (const k in groups) cond[k] = groups[k].map((v) => { const l = items.filter((x) => (k === 'mom' ? momB(x) : x.f[k]) === v); return { v, n: l.length, g: rate(l), r: stat(l, 'close').r }; }).filter((x) => x.n > 0);
       const mid = (k) => Array.from({ length: 21 }, (_, j) => +median(k.map((x) => x.path[j])).toFixed(2));
       study = {
-        at: Date.now(), tf: S.tf, mode: S.mode, src: A.srcName, n: items.length, days, tradingDays, from: B[0].t, to: B[B.length - 1].t,
+        at: Date.now(), zf: Z, tf, mode: S.mode, src: A.srcName, n: items.length, days, tradingDays, from: B[0].t, to: B[B.length - 1].t,
         goodRate: rate(items), c1w: { n: c1w.length, g: rate(c1w) }, c1a: { n: c1a.length, g: rate(c1a) },
         dip03: good.length ? good.filter((x) => x.dip >= 0.3).length / good.length : 0, atrPips: median(items.map((x) => x.atrPips)),
         pathG: mid(good), pathB: mid(bad), nG: good.length, nB: bad.length,
@@ -245,10 +260,10 @@
       for (const m of meth) if (m.id !== adopted && m.id !== 'close' && m.test.n >= 8 && m.test.r < base.test.r) { note.push(t('Uji "', 'Tested "') + mName(m.id) + t('": lebih teruk, tak guna', '": worse, not used')); break; }
       log.unshift({ at: study.at, n: study.n, adopted, baseR: base.all.r, bestR: meth.find((m) => m.id === adopted).all.r, note: note.join(' · ') });
       log = log.slice(0, 30);
-      LS.set('snr.aiLog', log);
-      if (window.AINews) { try { study.news = AINews.study(B, atr, items, SnR.TF_SEC[S.tf]); } catch (e) { study.news = null; } AINews.setStudy(study.news); }
+      LS.set(lk() + 'Log', log);
+      if (window.AINews) { try { study.news = AINews.study(B, atr, items, SnR.TF_SEC[tf]); } catch (e) { study.news = null; } AINews.setStudy(study.news); }
       saveStudy();
-      if (window.AIC) window.AIC.afterLearn({ B, r, spread, study, cx });
+      if (Z && window.ZoneAI) ZoneAI.tick(); else if (window.AIC) window.AIC.afterLearn({ B, r, spread, study, cx });
       setTimeout(() => explainNew(true), 0);
       addFeed(() => t(`Siap belajar ${study.n} setup (${study.tradingDays} hari). Entry terbaik: ${mName(adopted)}. Candle 1 ikut arah: ${pct(study.c1w.g)} menjadi, lawan arah: ${pct(study.c1a.g)}.`, `Studied ${study.n} setups (${study.tradingDays} days). Best entry: ${mName(adopted)}. Candle 1 with you: ${pct(study.c1w.g)} worked, against: ${pct(study.c1a.g)}.`), 'learn');
     } catch (e) {
@@ -266,8 +281,8 @@
     const pack = (x, kind) => {
       if (!x) return null;
       const i0 = Math.max(0, x.i - 30), bars = B.slice(i0, x.i + 25).map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c }));
-      const c = B[x.i].c, side = x.f.side, r = Math.abs(c - x.s.sl);
-      return { kind, t: x.t, side, zone: x.f.zone, si: x.i - i0, bars, en: c, sl: x.s.sl, tp: c + side * r, zl: x.s.zl, zh: x.s.zh, R: x.R.close };
+      const c = x.s.en, side = x.f.side, r = Math.abs(c - x.s.sl);
+      return { zf: x.s.zf, kind, t: x.t, side, zone: x.f.zone, si: x.i - i0, bars, en: c, sl: x.s.sl, tp: x.s.tp || c + side * r, zl: x.s.zl, zh: x.s.zh, R: x.R.close };
     };
     return [pack(g, 'good'), pack(b, 'bad')].filter(Boolean);
   }
@@ -283,23 +298,25 @@
   let sigCacheAt = 0;
   // used by the chart: AI grade, candle-1 check and whether the AI would skip this signal
   function signalInfo(s) {
-    if (!study || !A.res || study.tf !== A.S.tf || study.mode !== A.S.mode) return null;
+    const Q = view();
+    if (!Q || !fits() || zf() !== !!s.zf) return null;
     if (sigCacheAt !== study.at) { sigCache.clear(); sigCacheAt = study.at; }
-    const B = A.view, key = s.t + ':' + s.side;
+    const B = Q.B, key = s.t + ':' + s.side;
     if (!B[s.i] || B[s.i].t !== s.t) return null;
     let v = sigCache.get(key);
     if (!v) {
-      const near = similar(features(B, A.res.atr, s, liveCx()));
+      const near = similar(features(B, Q.atr, s, liveCx()));
       const g = near.length ? near.filter((x) => x.good).length / near.length : 0;
-      v = { grade: gradeOf(g), g, up: near.filter((x) => x.good).length, n: near.length, f: features(B, A.res.atr, s, liveCx()) };
+      v = { grade: gradeOf(g), g, up: near.filter((x) => x.good).length, n: near.length, f: features(B, Q.atr, s, liveCx()) };
       sigCache.set(key, v);
     }
     const b1 = B[s.i + 1];
     const c1 = b1 && b1.done !== false ? (b1.c - B[s.i].c) * s.side > 0 : null;
     // Manual mode: nothing is faded. Otherwise: no confirm candle (when the AI enters on confirm) or an active skip rule
+    const news = window.AINews ? AINews.nearSignal(s.t) : null;
+    if (s.zf) { const rule = window.ZoneAI ? ZoneAI.skip(s.raw) : null; return { grade: v.grade, g: v.g, up: v.up, n: v.n, c1, rule, news, skip: !!rule }; }
     const C = window.AIC, manual = C && C.mode === 'manual';
     const rule = !manual && C ? C.ruleHit(v.f) : null;
-    const news = window.AINews ? AINews.nearSignal(s.t) : null;
     return { grade: v.grade, g: v.g, up: v.up, n: v.n, c1, rule, news, skip: !manual && (!!rule || (study.adopted === 'confirm' && c1 === false)) };
   }
 
@@ -321,7 +338,7 @@
     return out;
   }
   function explainTrade(q) {
-    const B = A.view, res = A.res;
+    const res = view(), B = res.B;
     if (!B[q.i] || B[q.i].t !== q.t) return null;
     const f = features(B, res.atr, q, liveCx());
     const b1 = B[q.i + 1], c1 = b1 ? (b1.c - B[q.i].c) * q.side > 0 : null;
@@ -329,14 +346,14 @@
     const pick = win ? fs.filter((x) => x.g > base + 0.03).sort((a, b) => b.g - a.g) : fs.filter((x) => x.g < base - 0.03).sort((a, b) => a.g - b.g);
     const near = similar(f), up = near.filter((x) => x.good).length;
     const sd = q.side === 1 ? 'BUY' : 'SELL', when = mytDate(q.t * 1000).split(' ')[1];
-    const R = (q.result.r >= 0 ? '+' : '') + q.result.r.toFixed(2) + 'R';
+    const R = rv(q.result.r);
     const list = (k) => pick.slice(0, 3).map((x) => `${x[k]} (${pct(x.g)} ${k === 'ms' ? 'menjadi' : 'worked'})`).join(k === 'ms' ? ', ' : ', ');
     const ms = `${win ? '✅' : '❌'} ${sd} ${when} ${win ? 'menjadi' : 'gagal'} (${R}). ` + (pick.length
       ? (win ? 'Sebab utama: ' : 'Sebab utama: ') + list('ms') + '. '
-      : (win ? 'Tiada kelebihan yang ketara; setup biasa yang menjadi. ' : 'Tiada tanda buruk yang jelas. Setup nampak OK tapi harga tetap lawan arah, ini sebahagian kekalahan biasa. ')) + `Setup serupa: ${up}/${near.length} menjadi (gred ${gradeOf(near.length ? up / near.length : 0)}).`;
+      : (win ? 'Tiada kelebihan yang ketara; setup biasa yang menjadi. ' : 'Tiada tanda buruk yang jelas. Setup nampak OK tapi harga tetap lawan arah, ini sebahagian kekalahan biasa. ')) + `Setup serupa: ${up}/${near.length} menjadi${q.zf ? '' : ` (gred ${gradeOf(near.length ? up / near.length : 0)})`}.`;
     const en = `${win ? '✅' : '❌'} ${sd} ${when} ${win ? 'worked' : 'failed'} (${R}). ` + (pick.length
       ? 'Main reasons: ' + list('en') + '. '
-      : (win ? 'No clear edge; an ordinary setup that worked. ' : 'No clear warning sign. The setup looked fine but price went against it; this is a normal loss. ')) + `Similar setups: ${up}/${near.length} worked (grade ${gradeOf(near.length ? up / near.length : 0)}).`;
+      : (win ? 'No clear edge; an ordinary setup that worked. ' : 'No clear warning sign. The setup looked fine but price went against it; this is a normal loss. ')) + `Similar setups: ${up}/${near.length} worked${q.zf ? '' : ` (grade ${gradeOf(near.length ? up / near.length : 0)})`}.`;
     const nw = window.AINews ? AINews.nearTrade(q.t, B, q.i, res.atr) : null;
     let nMs = '', nEn = '';
     if (nw) {
@@ -347,22 +364,23 @@
     }
     const ms2 = ms.replace('). ', '). ' + nMs), en2 = en.replace('). ', '). ' + nEn);
     const i0 = Math.max(0, q.i - 30), end = Math.min(B.length, q.i + 25);
-    const lesson = { kind: win ? 'good' : 'bad', t: q.t, side: q.side, zone: q.zoneTf, si: q.i - i0, bars: B.slice(i0, end).map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c })), en: q.en, sl: q.sl, tp: q.tp1, zl: q.zoneLo, zh: q.zoneHi, R: q.result.r, why: { ms: ms2, en: en2 } };
+    const lesson = { zf: !!q.zf, kind: win ? 'good' : 'bad', t: q.t, side: q.side, zone: q.zoneTf, si: q.i - i0, bars: B.slice(i0, end).map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c })), en: q.en, sl: q.sl, tp: q.tp1, zl: q.zoneLo, zh: q.zoneHi, R: q.result.r, why: { ms: ms2, en: en2 } };
     return { ms: ms2, en: en2, win, lesson, sd, R, news: !!nw };
   }
   function explainNew(initial) {
-    const res = A.res; if (!res || !study || A.replay || study.tf !== A.S.tf || study.mode !== A.S.mode) return;
-    let list = res.closed.filter((q) => q.result && !explained.has(q.t + ':' + q.side + ':' + A.S.tf));
+    const res = view(); if (!res || A.replay || !fits()) return;
+    const ek = zf() ? 'zf' : A.S.tf;
+    let list = res.closed.filter((q) => q.result && !explained.has(q.t + ':' + q.side + ':' + ek));
     if (initial) list = list.slice(-3);
     let added = 0;
     for (const q of list) {
-      explained.add(q.t + ':' + q.side + ':' + A.S.tf);
+      explained.add(q.t + ':' + q.side + ':' + ek);
       const e = explainTrade(q); if (!e) continue;
       feed.unshift({ at: Date.now(), ms: e.ms, en: e.en, kind: e.win ? 'win' : 'loss', news: e.news, lesson: e.lesson, ask: { ms: `Kenapa setup ${e.sd} ${mytDate(q.t * 1000)} ${e.win ? 'menjadi' : 'gagal'} (${e.R})?`, en: `Why did the ${e.sd} setup at ${mytDate(q.t * 1000)} ${e.win ? 'work' : 'fail'} (${e.R})?` } });
       added++;
     }
     if (added) {
-      feed = feed.slice(0, 20); LS.set('snr.aiFeed', feed);
+      feed = feed.slice(0, 20); LS.set(lk() + 'Feed', feed);
       LS.set('snr.aiExplained', [...explained].slice(-300));
       renderCard();
       // keep learning from every new result
@@ -372,36 +390,37 @@
 
   // ---------- live plan: most similar past setups ----------
   function liveSetup() {
-    const res = A.res; if (!res || !study || !res.signals.length || study.tf !== A.S.tf || study.mode !== A.S.mode) return null;
-    const closed = A.bars.filter((b) => b.done !== false);
+    const res = view(); if (!res || !res.signals.length || !fits()) return null;
+    const closed = zf() ? res.B : A.bars.filter((b) => b.done !== false);
     const s = res.signals[res.signals.length - 1];
     const age = closed.length - 1 - s.i;
-    if (age > 8) return null;
+    if (age > 8 || age < 0) return null;
     const f = features(closed, res.atr, s, liveCx());
     const near = similar(f);
     if (!near.length) return null;
     const up = near.filter((x) => x.good).length;
-    const a = res.atr[s.i], c = closed[s.i].c, side = s.side, m = study.adopted;
+    const a = res.atr[s.i], c = s.zf ? s.en : closed[s.i].c, side = s.side, m = study.adopted;
     let en = c, sl = s.sl, how = '';
     if (m === 'deeper') { en = c - side * 0.3 * a; how = t('Pasang limit', 'Place a limit'); }
     else if (m === 'mid') { const z = (s.zoneLo + s.zoneHi) / 2; if ((z - c) * side < 0) en = z; how = t('Pasang limit', 'Place a limit'); }
     else if (m === 'wide') sl = s.sl - side * 0.3 * a;
-    const c1 = age >= 1 ? (closed[s.i + 1].c - c) * side > 0 : null;
+    const c1 = age >= 1 ? (closed[s.i + 1].c - closed[s.i].c) * side > 0 : null;
     let skip = false;
     if (m === 'confirm') {
       if (c1 === null) how = t('Tunggu candle seterusnya tutup ' + (side === 1 ? 'naik' : 'turun') + ', kemudian masuk', 'Wait for the next candle to close ' + (side === 1 ? 'up' : 'down') + ', then enter');
       else if (c1) { en = closed[s.i + 1].c; how = t('Candle 1 dah confirm: entry pada harga tutup candle 1', 'Candle 1 confirmed: entry at candle 1 close'); }
       else { skip = true; how = t('Tiada confirm: AI tak masuk setup ini', 'No confirmation: the AI skips this setup'); }
     }
-    const risk = Math.abs(en - sl), tp = en + side * risk;
+    const risk = Math.abs(en - sl), tp = s.zf ? s.tp1 : en + side * risk;
+    if (s.zf && window.ZoneAI && ZoneAI.skip(s.raw)) { skip = true; how = ZoneAI.skip(s.raw); }
     const g = up / near.length;
     return { s, f, near, up, en, sl, tp, how, age, c1, skip, conf: g >= 0.65 ? t('Tinggi', 'High') : g >= 0.5 ? t('Sederhana', 'Medium') : t('Rendah', 'Low'), g };
   }
 
   // AI updates feed (side panel), kept in both languages
-  let feed = LS.get('snr.aiFeed', []);
+  let feed = LS.get(lk() + 'Feed', []);
   function both(fn) { const L0 = lang; lang = 'ms'; const a = fn(); lang = 'en'; const b = fn(); lang = L0; return { ms: a, en: b }; }
-  function addFeed(fn, kind) { const m = both(fn); feed.unshift({ at: Date.now(), ms: m.ms, en: m.en, kind: kind || '' }); feed = feed.slice(0, 20); LS.set('snr.aiFeed', feed); renderCard(); }
+  function addFeed(fn, kind) { const m = both(fn); feed.unshift({ at: Date.now(), ms: m.ms, en: m.en, kind: kind || '' }); feed = feed.slice(0, 20); LS.set(lk() + 'Feed', feed); renderCard(); }
   function notify(txt, tag) {
     const b = $('banner');
     if (b) { b.textContent = txt; b.style.background = '#8a6a1f'; b.style.display = 'block'; setTimeout(() => (b.style.display = 'none'), 12000); }
@@ -414,7 +433,7 @@
 
   // ---------- drawing helpers ----------
   function pathSvg() {
-    const W = 340, H = 170, x0 = 38, Y = (v) => 85 - v * 40, X = (k) => x0 + k * 14.2;
+    const W = 340, H = 170, x0 = 38, Y = (v) => Math.max(8, Math.min(158, 85 - v * 40)), X = (k) => x0 + k * 14.2;
     const pts = (p) => p.map((v, k) => X(k).toFixed(0) + ',' + Y(k ? v : 0).toFixed(0)).join(' ');
     const g = study.pathG, b = study.pathB;
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${t('Purata pergerakan harga selepas signal', 'Average price path after the signal')}">
@@ -486,7 +505,7 @@
     btn.className = 'tool'; btn.id = 'aiBtn'; btn.setAttribute('aria-label', 'AI Entry Lab');
     btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/><path d="M5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9z"/></svg><span class="lbl">AI Lab</span>';
     tb.parentNode.insertBefore(btn, tb);
-    btn.onclick = () => (A.S.snrOn || !window.Demo ? openLab() : Demo.open('rep'));   // SnR hidden: the AI studies Zone Fresh, in the demo's AI report
+    btn.onclick = () => openLab();
   }
   const card = document.createElement('div');
   card.className = 'card'; card.id = 'aiCard';
@@ -498,9 +517,10 @@
     if (lesson) extraLesson = lesson;
     render();
     if (!dlg.open) dlg.showModal();
-    if (!study || Date.now() - study.at > 3600e3 || study.tf !== A.S.tf || study.mode !== A.S.mode) learn(true);
+    if (!fits() || Date.now() - study.at > 3600e3) learn(true);
   }
 
+  const slW = () => (zf() ? t('Cut loss bila H1 tutup pecah', 'Cut loss when H1 closes past') : 'SL');
   function renderCard() {
     if (!card) return;
     const L = study && liveSetup();
@@ -508,7 +528,7 @@
     if (L) {
       const sd = L.s.side === 1 ? 'BUY' : 'SELL';
       h += `<p class="aiP" style="margin-top:6px"><b>${sd}</b> · ${L.up}/${L.near.length} ${t('setup serupa menjadi', 'similar setups worked')} · ${t('Keyakinan', 'Confidence')} ${L.conf}</p>
-        ${L.how ? `<p class="aiP"><b>${esc(L.how)}</b></p>` : ''}${L.skip ? '' : `<p class="aiP">Entry ${fmt(L.en)} · SL ${fmt(L.sl)} · TP ${fmt(L.tp)}</p>`}`;
+        ${L.how ? `<p class="aiP"><b>${esc(L.how)}</b></p>` : ''}${L.skip ? '' : `<p class="aiP">Entry ${fmt(L.en)} · ${slW()} ${fmt(L.sl)} · TP ${fmt(L.tp)}</p>`}`;
       if (L.c1 === false) h += `<div class="aiWarn">${t('Candle 1 lawan arah. Dalam kajian, cuma ' + pct(study.c1a.g) + ' setup macam ni menjadi.', 'Candle 1 went against you. Only ' + pct(study.c1a.g) + ' of setups like this worked in the study.')}</div>`;
     } else if (study) {
       h += `<p class="aiP" style="margin-top:6px">${t('Cara entry terbaik', 'Best entry')}: <b>${esc(mName(study.adopted))}</b></p><p class="aiNote" style="margin:0">${t('Tunggu setup baru. AI akan beri plan entry di sini.', 'Waiting for a new setup. The AI plan shows here.')}</p>`;
@@ -523,7 +543,8 @@
     if (nl) h += `<button type="button" class="aiLink" id="aiNewsLine" style="display:block;text-align:left;text-decoration:none;color:var(--ink2);margin:8px 0 0;font-size:12.5px">${nl} <span style="color:var(--gold)">›</span></button>`;
     const ml = mapLine();
     if (ml) h += `<button type="button" class="aiLink" id="aiMapLine" style="display:block;text-align:left;text-decoration:none;color:var(--ink2);margin:8px 0 0;font-size:12.5px">${ml} <span style="color:var(--gold)">›</span></button>`;
-    if (study && window.AIC) h += `<button type="button" class="aiLink" id="aiCtlLine" style="display:block;text-align:left;text-decoration:none;color:var(--ink2);margin:8px 0 0;font-size:12.5px;line-height:1.4">${window.AIC.cardLine()} <span style="color:var(--gold)">›</span></button>`;
+    const cline = zf() ? (window.ZoneAI ? ZoneAI.cardLine() : '') : window.AIC ? window.AIC.cardLine() : '';
+    if (study && cline) h += `<button type="button" class="aiLink" id="aiCtlLine" style="display:block;text-align:left;text-decoration:none;color:var(--ink2);margin:8px 0 0;font-size:12.5px;line-height:1.4">${cline} <span style="color:var(--gold)">›</span></button>`;
     h += `<div class="aiCardBtns"><button class="aiBtn pri" type="button" id="aiOpen">AI Lab</button><button class="aiBtn" type="button" id="aiOpenLesson">${t('Lesson', 'Lessons')}</button><button class="aiBtn" type="button" id="aiAskCard">${t('Tanya AI', 'Ask AI')}</button></div>`;
     card.innerHTML = h;
     $('aiOpen').onclick = () => openLab('learn');
@@ -551,6 +572,7 @@
     if (tab === 'learn') h += learnTab();
     else if (tab === 'map') h += mapTab();
     else if (tab === 'news') h += window.AINews ? AINews.tab() : '';
+    else if (zf() && window.ZoneAI && (tab === 'ctl' || tab === 'setups')) h += tab === 'ctl' ? ZoneAI.ctlTab() : ZoneAI.ideas();
     else if (tab === 'ctl' && window.AIC) h += window.AIC.ctlTab();
     else if (tab === 'setups' && window.AIC) h += window.AIC.setupTab();
     else if (tab === 'plan') h += planTab();
@@ -558,7 +580,8 @@
     else h += logTab();
     body.innerHTML = h;
     bindLearn();
-    if ((tab === 'ctl' || tab === 'setups') && window.AIC) window.AIC.bind(body, () => { render(); renderCard(); });
+    if (zf() && window.ZoneAI) ZoneAI.bind(() => { render(); renderCard(); A.redraw(); });
+    else if ((tab === 'ctl' || tab === 'setups') && window.AIC) window.AIC.bind(body, () => { render(); renderCard(); });
     if (tab === 'lesson') initPlayer();
   }
   function bindLearn() { const b = $('aiLearn'); if (b) b.onclick = () => learn(true); }
@@ -567,7 +590,7 @@
     const st = study, base = st.meth[0];
     const perDay = st.tradingDays ? (st.n / st.tradingDays).toFixed(1) : '-';
     let h = `<div class="aiCard"><div class="aiK"><div><b>${st.n}</b><span>${t('setup dikaji', 'setups studied')}</span></div><div><b>${st.tradingDays}</b><span>${t('hari dagangan', 'trading days')}</span></div><div><b>${perDay}</b><span>${t('setup / hari', 'setups / day')}</span></div></div>
-      <p class="aiNote">${esc(st.tf)} · ${esc(st.mode)} · ${esc(st.src)} · ${t('dikemas kini', 'updated')} ${mytDate(st.at)}</p></div>`;
+      <p class="aiNote">${st.zf ? 'Zone Fresh · M5' : esc(st.tf) + ' · ' + esc(st.mode)} · ${esc(st.src)} · ${t('dikemas kini', 'updated')} ${mytDate(st.at)}</p></div>`;
     h += `<div class="aiCard"><h3>${t('Macam mana harga gerak selepas signal', 'How price moves after your signal')}</h3>${pathSvg()}
       <p class="aiNote">${t('Purata laluan harga dalam ATR (1 ATR ≈ ' + Math.round(st.atrPips) + ' pip). Setup yang gagal biasanya terus lawan arah dari candle pertama.', 'Average price path in ATR (1 ATR ≈ ' + Math.round(st.atrPips) + ' pips). Failed setups usually go against you from the very first candle.')}</p></div>`;
     // findings
@@ -577,16 +600,19 @@
     const all = [];
     const lab = { sess: t('Sesi', 'Session'), zone: 'Zone', fresh: t('Zone', 'Zone'), emaOk: 'EMA50', mom: 'Momentum', d1: 'D1', h4: 'H4', h1: 'H1', align: t('TF besar sependapat', 'Higher TFs agreeing') };
     const vName = (k, v) => k === 'fresh' ? (v ? t('baru (belum diuji)', 'fresh') : t('dah diuji', 'tested')) : k === 'emaOk' ? (v ? t('ikut EMA50', 'with EMA50') : t('lawan EMA50', 'against EMA50')) : k === 'mom' || k === 'd1' || k === 'h4' || k === 'h1' ? ({ with: t('ikut arah', 'with you'), flat: t('mendatar', 'flat'), against: t('lawan arah', 'against you') }[v]) : k === 'zone' ? 'zone ' + v : v;
-    for (const k in st.cond) if (k !== 'align') for (const c of st.cond[k]) if (c.n >= 15) all.push({ k, c, d: c.g - st.goodRate });
+    for (const k in st.cond) if (k !== 'align' && !(st.zf && (k === 'zone' || k === 'fresh'))) for (const c of st.cond[k]) if (c.n >= 15) all.push({ k, c, d: c.g - st.goodRate });
     all.sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
     for (const o of all.slice(0, 3)) F.push(t(`${lab[o.k]} ${vName(o.k, o.c.v)}: ${pct(o.c.g)} menjadi (${o.c.n} setup), purata semua ${pct(st.goodRate)}.`, `${lab[o.k]} ${vName(o.k, o.c.v)}: ${pct(o.c.g)} worked (${o.c.n} setups), overall ${pct(st.goodRate)}.`));
     h += `<div class="aiCard"><h3>${t('Apa AI jumpa', 'What the AI found')}</h3>${F.map((x) => `<p class="aiP">• ${esc(x)}</p>`).join('')}
       <p class="aiNote">${t('"Menjadi" = harga gerak 1.5 ATR ikut arah sebelum 1.5 ATR lawan arah.', '"Worked" = price moved 1.5 ATR your way before 1.5 ATR against you.')}</p></div>`;
     // methods
+    if (st.zf) h += window.ZoneAI ? ZoneAI.exits() : '';
+    else {
     h += `<div class="aiCard"><h3>${t('Cara entry yang AI uji', 'Entry methods the AI tested')}</h3><table class="aiT"><tr><th>${t('Cara', 'Method')}</th><th>${t('Trade', 'Trades')}</th><th>Win</th><th>${t('Purata', 'Avg')}</th><th>${t('Data baru', 'Unseen')}</th></tr>`;
     for (const m of st.meth) h += `<tr class="${m.id === st.adopted ? 'on' : ''}"><td>${m.id === st.adopted ? '⭐ ' : ''}${esc(mName(m.id))}</td><td>${m.all.n}</td><td>${pct(m.all.w)}</td><td class="${m.all.r >= 0 ? 'pos' : 'neg'}">${sR(m.all.r)}</td><td class="${m.test.r >= 0 ? 'pos' : 'neg'}">${m.test.n ? sR(m.test.r) : '-'}</td></tr>`;
     h += `</table><p class="aiNote">${t(`Ujian mudah: SL ikut indicator, TP 1R, tolak spread ${A.S.spreadUsd} USD. AI belajar dari ${st.cut} setup lama, kemudian semak atas ${st.n - st.cut} setup terbaru ("Data baru"). Cara baru cuma dipakai kalau ia menang di kedua-duanya.`, `Simple test: indicator SL, TP 1R, spread ${A.S.spreadUsd} USD taken off. The AI learns from the older ${st.cut} setups, then checks on the newest ${st.n - st.cut} ("Unseen"). A new method is only used if it wins on both.`)}</p>
       ${st.adopted === 'close' ? `<p class="aiP">${t('Keputusan: kekal masuk masa signal close.', 'Decision: keep entering at signal close.')}</p>` : `<p class="aiP">${t('Keputusan: guna', 'Decision: use')} <b>${esc(mName(st.adopted))}</b>.</p>`}</div>`;
+    }
     h += `<div class="aiCard"><h3>${t('Had AI ini', 'Limits')}</h3><p class="aiNote" style="margin:0">${t('AI belajar corak dari candle lama, jadi ia makin baik bila data bertambah. Ia tak nampak berita dan tak boleh jamin keputusan. Guna akaun demo dulu sehingga 100+ setup live memberi keputusan positif.', 'The AI learns patterns from past candles, so it improves with more data. It cannot see news and cannot promise results. Use a demo account until 100+ live setups show a positive result.')}</p></div>
       <button class="aiBtn" type="button" id="aiLearn">${t('Belajar semula sekarang', 'Learn again now')}</button>`;
     return h;
@@ -617,7 +643,7 @@
     // what the study learned about higher timeframes
     if (study && study.cond && study.cond.d1) {
       const row = (k) => (study.cond[k] || []).filter((c) => c.n >= 10).map((c) => `<td>${c.v === 'with' ? t('ikut', 'with') : c.v === 'against' ? t('lawan', 'against') : t('datar', 'flat')}: ${pct(c.g)} <span class="aiNote">(${c.n})</span></td>`).join('');
-      h += `<table class="aiT" style="margin-top:6px"><tr><th colspan="4">${t('Setup SnR yang menjadi, ikut arah TF besar', 'SnR setups that worked, by higher-TF direction')}</th></tr>${['d1', 'h4', 'h1'].map((k) => `<tr><td><b>${k.toUpperCase()}</b></td>${row(k)}</tr>`).join('')}</table>
+      h += `<table class="aiT" style="margin-top:6px"><tr><th colspan="4">${zf() ? t('Zone Fresh yang menjadi, ikut arah TF besar', 'Zone Fresh setups that worked, by higher-TF direction') : t('Setup SnR yang menjadi, ikut arah TF besar', 'SnR setups that worked, by higher-TF direction')}</th></tr>${['d1', 'h4', 'h1'].map((k) => `<tr><td><b>${k.toUpperCase()}</b></td>${row(k)}</tr>`).join('')}</table>
         <p class="aiNote">${t('Kalau peratus "ikut" tak lebih tinggi dari "lawan", maksudnya arah TF besar belum membantu setup ini dalam data 2 bulan. AI tetap guna dalam gred dan cari gabungan lain.', 'If "with" is not higher than "against", the higher-TF direction has not helped this setup in the 2-month data. The AI still uses it in grades and looks for other combinations.')}</p>`;
     }
     return h + '</div>';
@@ -633,23 +659,23 @@
     if (!L) {
       const I = A.res && A.res.info;
       return `<div class="aiCard"><h3>${t('Plan live', 'Live plan')}</h3><p class="aiP">${t('Tiada setup baru dalam 8 candle terakhir. AI semak setiap kali candle tutup.', 'No new setup in the last 8 candles. The AI checks at every candle close.')}</p>
-        ${I ? `<span class="aiTag">${I.inSess ? t('Dalam sesi', 'In session') : t('Luar sesi', 'Out of session')}</span><span class="aiTag">${I.inZone ? t('Harga dalam zone: tunggu rejection', 'Price in a zone: wait for rejection') : t('Harga bukan dalam zone', 'Price not in a zone')}</span><span class="aiTag">Trend ${I.upNow ? t('naik', 'up') : t('turun', 'down')}</span>` : ''}
+        ${I ? `<span class="aiTag">${I.inSess ? t('Dalam sesi', 'In session') : t('Luar sesi', 'Out of session')}</span>${zf() ? '' : `<span class="aiTag">${I.inZone ? t('Harga dalam zone: tunggu rejection', 'Price in a zone: wait for rejection') : t('Harga bukan dalam zone', 'Price not in a zone')}</span>`}<span class="aiTag">Trend ${I.upNow ? t('naik', 'up') : t('turun', 'down')}</span>` : ''}
         <p class="aiNote">${t('Cara entry sekarang', 'Current entry method')}: ${esc(mName(study.adopted))}</p></div>`;
     }
     const sd = L.s.side === 1 ? 'BUY' : 'SELL';
     let h = '';
-    if (L.c1 === false) h += `<div class="aiWarn">${t(`Candle 1 tutup lawan arah. Dalam kajian, cuma ${pct(study.c1a.g)} setup macam ni menjadi. Pertimbang keluar awal atau kecilkan risiko.`, `Candle 1 closed against you. Only ${pct(study.c1a.g)} of setups like this worked in the study. Consider exiting early or cutting risk.`)}</div>`;
+    if (L.c1 === false) h += `<div class="aiWarn">${t(`Candle 1 tutup lawan arah. Dalam kajian, cuma ${pct(study.c1a.g)} setup macam ni menjadi.`, `Candle 1 closed against you. Only ${pct(study.c1a.g)} of setups like this worked in the study.`) + (zf() ? '' : t(' Pertimbang keluar awal atau kecilkan risiko.', ' Consider exiting early or cutting risk.'))}</div>`;
     else if (L.c1 === true) h += `<div class="aiWarn" style="background:#15302b;border-color:#2b6b5f">${t(`Candle 1 ikut arah: ${pct(study.c1w.g)} setup macam ni menjadi dalam kajian.`, `Candle 1 went your way: ${pct(study.c1w.g)} of setups like this worked in the study.`)}</div>`;
     h += `<div class="aiCard"><h3>${sd} · zone ${esc(L.s.zoneTf)} · ${L.age === 0 ? t('candle ini', 'this candle') : L.age + t(' candle lalu', ' candles ago')}</h3>${fanSvg(L.near)}
       ${L.how ? `<p class="aiP"><b>${esc(L.how)}</b></p>` : ''}
-      ${L.skip ? '' : `<span class="aiTag">Entry ${fmt(L.en)}</span><span class="aiTag">SL ${fmt(L.sl)}</span><span class="aiTag">TP ${fmt(L.tp)} (1R)</span>`}<span class="aiTag">${t('Keyakinan', 'Confidence')}: ${L.conf}</span>
+      ${L.skip ? '' : `<span class="aiTag">Entry ${fmt(L.en)}</span><span class="aiTag">${slW()} ${fmt(L.sl)}</span><span class="aiTag">TP ${fmt(L.tp)}${L.s.zf ? '' : ' (1R)'}</span>`}<span class="aiTag">${t('Keyakinan', 'Confidence')}: ${L.conf}</span>
       <p class="aiNote">${t('AI cari setup lama yang paling serupa (candle, momentum, zone, sesi, EMA50) dan tunjuk macam mana harga bergerak selepas itu.', 'The AI finds the most similar past setups (candle, momentum, zone, session, EMA50) and shows how price moved after them.')}</p></div>`;
     return h;
   }
 
   function logTab() {
     if (!log.length) return `<div class="aiCard"><p class="aiP">${t('Belum ada log.', 'No log yet.')}</p></div>`;
-    return `<div class="aiCard"><h3>${t('Log pembelajaran', 'Learning log')}</h3>${log.map((e) => `<p class="aiP">• <b>${mytDate(e.at)}</b> · ${e.n} setup · ${t('entry', 'entry')}: ${esc(mName(e.adopted))} (${sR(e.bestR)})${e.note ? '<br><span class="aiNote">' + esc(e.note) + '</span>' : ''}</p>`).join('')}
+    return `<div class="aiCard"><h3>${t('Log pembelajaran', 'Learning log')}</h3>${log.map((e) => `<p class="aiP">• <b>${mytDate(e.at)}</b> · ${e.n} setup · ${t('entry', 'entry')}: ${esc(mName(e.adopted))} (${rv(e.bestR)})${e.note ? '<br><span class="aiNote">' + esc(e.note) + '</span>' : ''}</p>`).join('')}
       <p class="aiNote">${t('AI belajar semula setiap 6 jam bila app terbuka, atau bila anda tekan "Belajar semula".', 'The AI learns again every 6 hours while the app is open, or when you tap "Learn again".')}</p></div>`;
   }
 
@@ -675,6 +701,15 @@
         { to: l.bars.length, cap: t(l.why.ms, l.why.en), marks: ['sig', l.kind === 'good' ? 'c1ok' : 'c1bad'], end: 5 },
       ];
     }
+    if (l.zf) {
+      const b = l.side === 1, sd = b ? 'BUY' : 'SELL', ok = l.kind === 'good';
+      return [
+        { from: 8, to: l.si, cap: t('Harga datang ke zone M5 dalam zone H1. Zone ini masih fresh: harga belum pernah balik ke situ.', 'Price comes to the M5 zone inside an H1 zone. The zone is still fresh: price has not been back to it.'), marks: [] },
+        { to: l.si + 1, hold: 4, cap: t(`Sentuhan pertama. Entry ${sd} di tepi zone M5.`, `First touch. ${sd} entry at the edge of the M5 zone.`), marks: ['sig'] },
+        { to: l.si + 2, hold: 4, cap: ok ? t(`Candle pertama ikut arah. Dalam kajian AI, ${pct(study.c1w.g)} setup macam ni bergerak ikut arah dulu.`, `Candle 1 goes your way. In the AI study, ${pct(study.c1w.g)} of setups like this moved your way first.`) : t(`Candle pertama lawan arah. Dalam kajian AI, cuma ${pct(study.c1a.g)} setup macam ni bergerak ikut arah dulu.`, `Candle 1 goes against you. In the AI study, only ${pct(study.c1a.g)} of setups like this moved your way first.`), marks: ['sig', ok ? 'c1ok' : 'c1bad'] },
+        { to: l.bars.length, cap: ok ? t(`Hasil: ${rv(l.R)} selepas spread.`, `Result: ${rv(l.R)} after spread.`) : t(`Hasil: ${rv(l.R)}. Cut loss hanya bila candle H1 tutup pecah zone H1.`, `Result: ${rv(l.R)}. Cut loss only when an H1 candle closes broken past the H1 zone.`), marks: ['sig', ok ? 'c1ok' : 'c1bad'], end: 3 },
+      ];
+    }
     const buy = l.side === 1, sd = buy ? 'BUY' : 'SELL';
     const zw = buy ? 'support' : 'resistance';
     const S = [];
@@ -682,11 +717,11 @@
       S.push({ from: 8, to: l.si, cap: t(`Harga sampai ke zone ${zw} ${l.zone}, kawasan ${buy ? 'pembeli' : 'penjual'} pernah masuk sebelum ini. AI perhati apa berlaku di sini.`, `Price reaches the ${l.zone} ${zw} zone, where ${buy ? 'buyers' : 'sellers'} stepped in before. The AI watches what happens here.`), marks: [] });
       S.push({ to: l.si + 1, hold: 4, cap: t(`Candle ini ada ekor ${buy ? 'bawah' : 'atas'} panjang dan tutup ${buy ? 'tinggi' : 'rendah'}: ${buy ? 'pembeli tolak harga naik' : 'penjual tolak harga turun'}. Ini signal ${sd}.`, `This candle has a long ${buy ? 'lower' : 'upper'} wick and closes ${buy ? 'high' : 'low'}: ${buy ? 'buyers pushed price up' : 'sellers pushed price down'}. This is the ${sd} signal.`), marks: ['sig'] });
       S.push({ to: l.si + 2, hold: 4, cap: t(`Candle pertama lepas signal terus ${buy ? 'naik' : 'turun'}. Dalam kajian AI, bila ini berlaku ${pct(study.c1w.g)} setup menjadi.`, `The first candle after the signal moves your way. In the AI study, ${pct(study.c1w.g)} of setups like this worked.`), marks: ['sig', 'c1ok'] });
-      S.push({ to: l.bars.length, cap: t(`Harga sampai TP (${sR(l.R)}). Pelajaran: masuk masa signal close, kemudian tengok candle pertama.`, `Price reaches TP (${sR(l.R)}). Lesson: enter at the signal close, then watch candle 1.`), marks: ['sig', 'c1ok'], end: 3 });
+      S.push({ to: l.bars.length, cap: t(`Harga sampai TP (${rv(l.R)}). Pelajaran: masuk masa signal close, kemudian tengok candle pertama.`, `Price reaches TP (${rv(l.R)}). Lesson: enter at the signal close, then watch candle 1.`), marks: ['sig', 'c1ok'], end: 3 });
     } else {
       S.push({ from: 8, to: l.si + 1, cap: t(`Setup ini nampak sama: harga sentuh zone ${zw} ${l.zone} dan keluar signal ${sd}.`, `This setup looks the same: price touches the ${l.zone} ${zw} zone and gives a ${sd} signal.`), marks: ['sig'] });
       S.push({ to: l.si + 2, hold: 4.5, cap: t(`Tapi candle pertama tutup ${buy ? 'merah' : 'hijau'}, lawan arah. Dalam kajian AI, bila ini berlaku cuma ${pct(study.c1a.g)} setup menjadi.`, `But candle 1 closes ${buy ? 'red' : 'green'}, against you. In the AI study, only ${pct(study.c1a.g)} of setups like this worked.`), marks: ['sig', 'c1bad'] });
-      S.push({ to: l.bars.length, cap: t(`Harga kena SL (${sR(l.R)}). Pelajaran: bila candle pertama lawan arah, AI beri amaran supaya awak keluar awal atau kecilkan risiko.`, `Price hits SL (${sR(l.R)}). Lesson: when candle 1 goes against you, the AI warns you to exit early or cut risk.`), marks: ['sig', 'c1bad'], end: 3 });
+      S.push({ to: l.bars.length, cap: t(`Harga kena SL (${rv(l.R)}). Pelajaran: bila candle pertama lawan arah, AI beri amaran supaya awak keluar awal atau kecilkan risiko.`, `Price hits SL (${rv(l.R)}). Lesson: when candle 1 goes against you, the AI warns you to exit early or cut risk.`), marks: ['sig', 'c1bad'], end: 3 });
     }
     return S;
   }
@@ -746,7 +781,7 @@
       const tp = Math.min(Y(b.o), Y(b.c)); x.fillRect(X(i) - bw * 0.35, tp, bw * 0.7, Math.max(1, Math.abs(Y(b.o) - Y(b.c))));
     }
     if (n > l.si) {
-      const ls = [[l.tp, '#26a69a', 'TP'], [l.en, '#d1d4dc', 'ENTRY'], [l.sl, '#ef5350', 'SL']].sort((a, b) => b[0] - a[0]);
+      const ls = [[l.tp, '#26a69a', 'TP'], [l.en, '#d1d4dc', 'ENTRY'], [l.sl, '#ef5350', l.zf ? 'CUT' : 'SL']].sort((a, b) => b[0] - a[0]);
       let py = -1e9;
       for (const q of ls) {
         const y = Y(q[0]), ly = Math.max(y, py + 17); py = ly;
@@ -908,19 +943,18 @@ How to answer:
     openTab(k) { openLab(k); },
     newsChanged() { renderCard(); if (dlg.open && tab === 'news') render(); },
     onCompute(initial) {
-      if (!A.S.snrOn) return;              // the AI Lab studies SnR signals only; hidden since v41
-      if (window.AIC) window.AIC.onCompute(initial);
+      if (!zf() && window.AIC) window.AIC.onCompute(initial);
       renderCard();
       if (dlg.open && tab === 'plan') render();
       if (initial) { pickStudy(); if (study && Date.now() - study.at > 6 * 3600e3) setTimeout(() => learn(false), 1500); else if (!study && studies && Object.keys(studies).length) setTimeout(() => learn(false), 1500); }
-      const res = A.res; if (!res || !study || initial || A.replay) { if (res && res.signals.length) { const s = res.signals[res.signals.length - 1]; lastSigKey = s.t + ':' + s.side; } return; }
+      const res = view(); if (!res || !study || initial || A.replay) { if (res && res.signals.length) { const s = res.signals[res.signals.length - 1]; lastSigKey = s.t + ':' + s.side; } return; }
       explainNew(false);
       const L = liveSetup(); if (!L) return;
       const key = L.s.t + ':' + L.s.side;
       if (key !== lastSigKey && L.age === 0) {
         lastSigKey = key;
-        const msg = () => `${L.s.side === 1 ? 'BUY' : 'SELL'} · ${liveSetup().how ? liveSetup().how + ' · ' : ''}${L.skip ? '' : `Entry ${fmt(L.en)} SL ${fmt(L.sl)} TP ${fmt(L.tp)} · `}${L.up}/${L.near.length} ${t('setup serupa menjadi', 'similar setups worked')}`;
-        notify('AI: ' + msg(), 'ai-' + key); addFeed(msg, L.s.side === 1 ? 'buy' : 'sell');
+        const msg = () => `${L.s.side === 1 ? 'BUY' : 'SELL'} · ${liveSetup().how ? liveSetup().how + ' · ' : ''}${L.skip ? '' : `Entry ${fmt(L.en)} ${slW()} ${fmt(L.sl)} TP ${fmt(L.tp)} · `}${L.up}/${L.near.length} ${t('setup serupa menjadi', 'similar setups worked')}`;
+        if (!zf()) notify('AI: ' + msg(), 'ai-' + key); addFeed(msg, L.s.side === 1 ? 'buy' : 'sell');
       }
       if (L.age === 1 && L.c1 === true && !warned.has(key)) {
         warned.add(key);
@@ -928,7 +962,7 @@ How to answer:
       }
       if (L.age === 1 && L.c1 === false && !warned.has(key)) {
         warned.add(key);
-        const msg = () => t(`Candle 1 lawan arah. Cuma ${pct(study.c1a.g)} setup macam ni menjadi. Pertimbang keluar awal.`, `Candle 1 went against you. Only ${pct(study.c1a.g)} of setups like this worked. Consider exiting early.`);
+        const msg = () => t(`Candle 1 lawan arah. Cuma ${pct(study.c1a.g)} setup macam ni menjadi. `, `Candle 1 went against you. Only ${pct(study.c1a.g)} of setups like this worked. `) + (zf() ? t('Cut loss kekal: bila H1 tutup pecah zone.', 'The cut loss stays: when H1 closes broken past the zone.') : t('Pertimbang keluar awal.', 'Consider exiting early.'));
         notify('AI: ' + msg(), 'ai-c1-' + key); addFeed(msg, 'warn');
       }
     },

@@ -2,6 +2,14 @@
   "updated": "2027-01-01",
   "scripts": [
     {
+      "id": "zonejurnal2",
+      "name": "Zone Jurnal v2.0 (testing)",
+      "file": "Zone_Jurnal_v2_0.pine",
+      "date": "2027-01-01",
+      "tag": "Testing",
+      "note": "Same setup as Zone Fresh in the app: the 5 fresh H1 + M5 zones nearest to the price (the number is a setting), BUY or SELL mark at the first touch, cut loss only when an H1 candle closes as a breakout (more than 50% of the body outside the zone), no entry around NFP, CPI and FOMC. SnR bars and manual zones are kept. Engulfing, confirm and the Swing, FVG and Fibo zones are gone (they are still in v1.9). Not proven profitable: closing at +30 pips, 2025 lost and 2026 made a little in tests."
+    },
+    {
       "id": "zonejurnal1",
       "name": "Zone Jurnal v1.9 (testing)",
       "file": "Zone_Jurnal_v1_9.pine",

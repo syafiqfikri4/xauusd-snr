@@ -187,6 +187,7 @@
   }
 
   async function learn(manual) {
+    if (!manual && !A.S.snrOn) return;
     if (learning || A.replay) return;
     learning = true; learnErr = ''; render();
     try {
@@ -485,7 +486,7 @@
     btn.className = 'tool'; btn.id = 'aiBtn'; btn.setAttribute('aria-label', 'AI Entry Lab');
     btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/><path d="M5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9z"/></svg><span class="lbl">AI Lab</span>';
     tb.parentNode.insertBefore(btn, tb);
-    btn.onclick = () => openLab();
+    btn.onclick = () => (A.S.snrOn || !window.Demo ? openLab() : Demo.open('rep'));   // SnR hidden: the AI studies Zone Fresh, in the demo's AI report
   }
   const card = document.createElement('div');
   card.className = 'card'; card.id = 'aiCard';
@@ -834,7 +835,16 @@ How to answer:
   }
   async function addFiles(e) { for (const f of e.target.files) { try { pend.push(await readImg(f)); } catch (err) {} } e.target.value = ''; askRender(); }
   $('askCam').onchange = addFiles; $('askFile').onchange = addFiles;
+  // v41: with SnR Gold hidden, the questions are about Zone Fresh only
+  const ZF_SYS = `\n\nIMPORTANT: the older SnR Gold indicator is hidden now. The trader follows ONE setup, "Zone Fresh", and wants it improved, not replaced. Rules: an H1 swing candle (5 candles each side) is the H1 zone, the M5 candle that made its high/low is the M5 zone; enter at the first touch of a zone price has not come back to; cut loss only when an H1 candle closes with more than half of its body outside the H1 zone and the body longer than the wick after it; no entry from 1 hour before to 2 hours after NFP, CPI and FOMC. It is not proven profitable: 2025 lost, 2026 made a little at +30 pips, close to random entries. Say so when it matters. Do not suggest another setup unless asked.`;
+  function zfContext() {
+    const R = window.ZF && ZF.state.R, B = A.view, lc = B.length ? B[B.length - 1].c : 0, r2 = (x) => +x.toFixed(2), sd = (d) => (d > 0 ? 'BUY' : 'SELL');
+    const one = (s) => ({ time_myt: mytDate(s.t * 1000), side: sd(s.d), entry: r2(s.e), cut_loss_if_h1_closes_past: r2(s.far), session: s.sess, result: s.st === 1 ? 'reached +' + ZF.opt.tp + ' pips' : s.st === 2 ? 'cut loss ' + Math.round(s.pips) + ' pips' : 'running' });
+    const z = window.ZoneAI && ZoneAI.state.res;
+    return { now_myt: mytDate(Date.now()), symbol: A.S.src === 'binance' && !A.demo ? 'PAXGUSDT (tracks gold, a few USD off broker XAUUSD)' : 'XAUUSD', price: lc, timeframe: A.S.tf, setup: 'Zone Fresh', fresh_zones: R ? ZoneCore.fresh(R, lc, 5, ZF.opt.after).map((q) => ({ side: sd(q.d), m5_edge: r2(q.near), h1_low: r2(q.z.lo), h1_high: r2(q.z.hi) })) : [], recent_setups: R ? R.sigs.slice(-8).map(one) : [], ai_study: z ? { setups: z.n, exits_net_pips: z.exits.map((e) => ({ close_at: e.tp, reached_pct: Math.round(e.w), older_70pct: Math.round(e.a), newest_30pct: Math.round(e.b) })), filters_in_use: ZoneAI.state.rules.map(ZoneAI.ruleText) } : null, demo: window.Demo ? { balance: r2(Demo.state.bal), open: Demo.state.open.length } : null };
+  }
   function context() {
+    if (!A.S.snrOn) return zfContext();
     const res = A.res, B = A.view, last = B[B.length - 1];
     const sigs = res ? res.signals.slice(-6).map((s) => { const ai = signalInfo(s); const q = res.closed.find((x) => x.t === s.t && x.side === s.side); return { time_myt: mytDate(s.t * 1000), side: s.side === 1 ? 'BUY' : 'SELL', risk: s.risk, zone: s.zoneTf, fresh_zone: s.fresh, entry: +s.en.toFixed(2), sl: +s.sl.toFixed(2), tp1: +s.tp1.toFixed(2), ai_grade: ai && ai.grade, candle1_ok: ai && ai.c1, ai_skip: ai && ai.skip, result_R: q ? +q.result.r.toFixed(2) : null }; }) : [];
     const lc = last ? last.c : 0;
@@ -862,7 +872,7 @@ How to answer:
       content.push({ type: 'text', text: (q || t('Terangkan gambar ini.', 'Explain this picture.')) + '\n\nApp state (JSON):\n' + JSON.stringify(context()) });
       msgs.push({ role: 'user', content });
       const stream = client.beta.messages.stream({
-        model: MODEL, max_tokens: 16000, system: SYSTEM, messages: msgs,
+        model: MODEL, max_tokens: 16000, system: A.S.snrOn ? SYSTEM : SYSTEM + ZF_SYS, messages: msgs,
         output_config: { effort: 'medium' },
         betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
       });
@@ -898,6 +908,7 @@ How to answer:
     openTab(k) { openLab(k); },
     newsChanged() { renderCard(); if (dlg.open && tab === 'news') render(); },
     onCompute(initial) {
+      if (!A.S.snrOn) return;              // the AI Lab studies SnR signals only; hidden since v41
       if (window.AIC) window.AIC.onCompute(initial);
       renderCard();
       if (dlg.open && tab === 'plan') render();

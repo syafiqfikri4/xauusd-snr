@@ -19,6 +19,9 @@ let demo = false;
 const save = () => store.set('snr.settings', S);
 if (!S.v22) { S.tables = false; S.v22 = 1; save(); } // info box moved to the side panel
 
+// v41: the app follows one setup, Zone Fresh. SnR Gold and Zone Jurnal v1 are hidden, not deleted: their eye buttons bring them back
+if (!S.v41) { S.snrOn = false; S.v41 = 1; save(); const zj = store.get('snr.zj', {}); zj.on = false; store.set('snr.zj', zj); }
+
 // ---------- state ----------
 let allBars = [];   // live chart TF data, incl. forming bar
 let bars = [];      // what the chart shows (all live bars, or bars up to the replay point)
@@ -333,7 +336,7 @@ function drawNews(ts, right, h) {
     ctx.fillStyle = '#fca5a5'; ctx.fillText(txt, lx, ly);
   }
 }
-function drawZj(ts, right) {
+function drawZones(Z, ts, right, h) {
   const sec = SnR.TF_SEC[S.tf] || 300, n = bars.length - 1;
   const X = (t) => {
     if (t >= bars[n].t) return ts.logicalToCoordinate(n + Math.round((t - bars[n].t) / sec));
@@ -341,7 +344,7 @@ function drawZj(ts, right) {
     let lo = 0, hi = n; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (bars[m].t <= t) lo = m; else hi = m - 1; }
     return ts.logicalToCoordinate(lo);
   };
-  try { window.ZJ.draw({ ctx, X, Y: (p) => cs.priceToCoordinate(p), right, tag, font: F, rgba, bars, tf: S.tf }); } catch (e) { console.warn('Zone Jurnal', e); }
+  try { Z.draw({ ctx, X, Y: (p) => cs.priceToCoordinate(p), right, h: h - ts.height(), tag, font: F, rgba, bars, tf: S.tf }); } catch (e) { console.warn('zones', e); }
 }
 function draw() {
   drawGrid();
@@ -352,7 +355,8 @@ function draw() {
   const usedY = [];
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, right, h); ctx.clip();
   drawNews(ts, right, h);
-  if (window.ZJ) drawZj(ts, right);
+  if (window.ZF) drawZones(window.ZF, ts, right, h);
+  if (window.ZJ) drawZones(window.ZJ, ts, right, h);
   if (res && S.snrOn) { drawIndicator(ts, right, h); drawAiSetups(ts, right); }
   if (window.Demo && !replay) {
     const X = (t) => { let lo = 0, hi = bars.length - 1; if (hi < 0 || t < bars[0].t) return null; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (bars[m].t <= t) lo = m; else hi = m - 1; } return ts.logicalToCoordinate(lo); };
@@ -436,7 +440,7 @@ applySideW();
 })();
 function applyTheme() {
   const t = TH();
-  document.documentElement.className = 'th-' + (S.theme || 'claude');
+  document.documentElement.className = 'th-' + (S.theme || 'claude') + (S.snrOn ? '' : ' noSnr');
   $('chartArea').style.background = t.bg;
   chart.applyOptions({ layout: { textColor: t.text }, rightPriceScale: { borderColor: t.border }, timeScale: { borderColor: t.border } });
   $('lgSym').textContent = S.src === 'binance' && !demo ? 'PAX Gold / TetherUS' : 'Gold Spot / U.S. Dollar';
@@ -1378,6 +1382,7 @@ function compute(initial) {
   const closed = bars.filter((b) => b.done !== false);
   lastClosedT = closed.length ? closed[closed.length - 1].t : 0;
   res = SnR.run(closed, S.tf, htf, engSettings());
+  if (window.ZF) window.ZF.compute();
   if (window.ZJ) window.ZJ.compute();
   cs.setData(seriesData(bars));
   emaS.applyOptions({ visible: S.snrOn });
@@ -1388,7 +1393,7 @@ function compute(initial) {
   // alerts: only signals on the newest closed bar, after the first load
   for (const s of res.signals) {
     const key = s.t + ':' + s.side;
-    if (!seenSig.has(key)) { seenSig.add(key); if (!initial && !firstRun && !replay && s.t === lastClosedT) alertSignal(s); }
+    if (!seenSig.has(key)) { seenSig.add(key); if (S.snrOn && !initial && !firstRun && !replay && s.t === lastClosedT) alertSignal(s); }
   }
   firstRun = false;
   renderPanel();
@@ -1408,6 +1413,7 @@ function updateLive() {
   $('lgPrice').textContent = fmt(b.c) + '  ' + (d >= 0 ? '+' : '') + d.toFixed(2) + ' (' + (d >= 0 ? '+' : '') + pc.toFixed(2) + '%)';
   $('lgPrice').style.color = d >= 0 ? TV.teal : TV.red;
   draw();
+  if (window.ZF && !replay) window.ZF.tick();
   if (window.ZJ && !replay) window.ZJ.tick();
   if (window.Demo && !replay) window.Demo.onPrice();
 }
@@ -1540,8 +1546,8 @@ $('indDefaults').addEventListener('click', () => {
   const keep = Object.assign({}, S); Object.assign(S, IND_DEF, { mode: S.mode }); fillInd(); Object.assign(S, keep);
 });
 $('indOpen').addEventListener('click', openInd);
-function snrEye() { $('snrEye').classList.toggle('off', !S.snrOn); $('snrEye').setAttribute('aria-pressed', String(S.snrOn)); }
-$('snrEye').addEventListener('click', () => { S.snrOn = !S.snrOn; save(); snrEye(); snrMarks(); emaS.applyOptions({ visible: S.snrOn }); draw(); });
+function snrEye() { document.documentElement.classList.toggle('noSnr', !S.snrOn); $('snrEye').classList.toggle('off', !S.snrOn); $('snrEye').setAttribute('aria-pressed', String(S.snrOn)); }
+$('snrEye').addEventListener('click', () => { S.snrOn = !S.snrOn; save(); snrEye(); snrMarks(); emaS.applyOptions({ visible: S.snrOn }); draw(); if (S.snrOn && window.AI && res) window.AI.onCompute(true); });
 snrEye();
 $('indBtn').addEventListener('click', openInd);
 function openSettings() {
@@ -1585,7 +1591,7 @@ window.APP = {
   tMy, notify,
   redraw: () => requestAnimationFrame(draw),
   // recolour and redraw without running the SnR engine again (Zone Jurnal has new data or settings)
-  refresh() { if (!bars.length) return; if (window.ZJ) window.ZJ.compute(); cs.setData(seriesData(bars)); requestAnimationFrame(draw); },
+  refresh() { if (!bars.length) return; if (window.ZF) window.ZF.compute(); if (window.ZJ) window.ZJ.compute(); cs.setData(seriesData(bars)); requestAnimationFrame(draw); },
   snapshot() {
     try {
       const c = chart.takeScreenshot(), g = c.getContext('2d');

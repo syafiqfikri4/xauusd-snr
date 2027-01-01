@@ -1,5 +1,20 @@
 //@version=5
-// Zone Jurnal v1.1 (DALAM UJIAN) - XAUUSD, chart M5 atau M1.
+// Zone Jurnal v1.9 (DALAM UJIAN) - XAUUSD, chart M5 atau M1.
+// v1.9: syarat ekor engulfing dibetulkan. BUY: ekor bawah candle engulfing tidak lebih rendah dari ekor bawah candle sebelah. SELL: ekor atas tidak lebih tinggi.
+// v1.8: zone M5 hanya ditanda kalau ada engulfing pada candle M5 paling tinggi (resistance) atau paling rendah (support).
+//   Engulfing: warna bertentangan, badan lebih besar dari badan sebelumnya, tutup melepasi open sebelumnya.
+// v1.7: tanpa confirmation. Tanda BUY atau SELL keluar pada sentuhan pertama zone M5, searah dengan trend.
+//   Zone yang sudah disentuh sekali tidak dikira lagi, sehingga candle H1 breakout. Confirm lama boleh dihidupkan dalam settings.
+// v1.6: zone palang.
+//   1. Zone H1 (ungu) = candle H1 yang ada palang SnR, penuh dengan shadow.
+//   2. Zone M5 (kuning) = candle M5 di dalam candle H1 itu yang buat resistance paling tinggi, atau support paling rendah.
+//   3. Hanya candle H1 boleh pecahkan zone (cara breakout v1.5). Selepas pecah, arah zone bertukar.
+//   4. Trend = breakout H1 terakhir. Entry di zone M5 yang searah dengan trend. Satu tanda sahaja bagi setiap zone dan arah.
+// v1.5: breakout zone manual = candle H1 yang sudah tutup, badan lebih besar dari shadow, dan lebih separuh badan di luar zone.
+// v1.4: zone manual. Isi harga atas dan bawah dalam Settings (Pine tidak boleh baca kotak yang dilukis dengan tangan).
+//   Harga di atas zone = BUY, di bawah = SELL. Confirm: selepas sentuh zone, candle tutup di luar zone dan melepasi 6 candle sebelumnya.
+//   Selepas breakout, arah zone bertukar (BUY jadi SELL, atau sebaliknya).
+// v1.2-1.3: ringan pada H1. Zone, warna candle dan confirm hanya dikira pada chart M5 dan M1; timeframe lain lukis palang SnR sahaja.
 // v1.1: palang SnR (support hijau, resistance merah), sama macam palang kecil dalam apps dan SnR Gold. Keluar pada semua timeframe.
 //   Pada chart bawah H1, palang H1 juga dilukis: lebih tebal dan bertanda H1.
 // Zone H1: Swing (kuning), FVG (biru), Fibo 61.8-78.6 (ungu). Markah 1/3, 2/3, 3/3 = berapa jenis zone bertindih.
@@ -9,10 +24,32 @@
 // Semua kiraan guna candle yang sudah tutup, jadi tanda tidak hilang balik (tiada repaint).
 // Saiz zone dan SL ikut harga gold: 1 unit = harga / 1500 (pada harga 1500, SL 25 pips di luar zone).
 // Belum terbukti untung. Untuk belajar dan demo sahaja, bukan nasihat kewangan.
-indicator("Zone Jurnal v1.1 (dalam ujian)", shorttitle="Zone Jurnal", overlay=true, max_boxes_count=100, max_labels_count=300, max_lines_count=500)
+indicator("Zone Jurnal v1.9 (dalam ujian)", shorttitle="Zone Jurnal 1.9", overlay=true, max_boxes_count=100, max_labels_count=300, max_lines_count=500)
 
 // ============================ SETTINGS ====================================
-gZ = "Zone"
+gP = "Zone palang H1 + M5"
+pzOn   = input.bool(true, "Tanda zone palang", group=gP)
+pzTr   = input.bool(true, "Ikut trend breakout H1 sahaja", group=gP)
+useE   = input.bool(true, "Zone M5 mesti ada engulfing", group=gP)
+ekOn   = input.bool(true, "Ekor engulfing tak lebih dari ekor candle sebelah", group=gP, tooltip="Engulfing BUY: ekor bawah. Engulfing SELL: ekor atas. Beza sekecil harga/50000 (lebih kurang 0.07) masih dikira sama.")
+useC   = input.bool(false, "Tunggu candle confirm", group=gP, tooltip="Tutup: tanda keluar bila price sentuh zone. Hidup: tunggu candle tutup di luar zone dan melepasi 6 candle sebelumnya.")
+pzN    = input.int(1, "Zone ditunjuk setiap arah (paling dekat)", minval=1, maxval=8, group=gP, tooltip="Zone yang sudah digunakan disembunyikan, kecuali yang terakhir keluar tanda.")
+shM    = input.string("Atas + bawah dicampur", "Breakout: badan mesti lebih besar dari shadow", options=["Atas + bawah dicampur", "Setiap satu"], group=gP)
+colP1  = input.color(#ab47bc, "Zone H1", group=gP, inline="p")
+colP5  = input.color(#f5d142, "Zone M5", group=gP, inline="p")
+
+gM = "Zone manual (isi harga, 0 = tutup)"
+m1A = input.float(0, "Zone 1: atas", minval=0, step=0.1, group=gM, inline="m1")
+m1B = input.float(0, "bawah", minval=0, step=0.1, group=gM, inline="m1")
+m2A = input.float(0, "Zone 2: atas", minval=0, step=0.1, group=gM, inline="m2")
+m2B = input.float(0, "bawah", minval=0, step=0.1, group=gM, inline="m2")
+m3A = input.float(0, "Zone 3: atas", minval=0, step=0.1, group=gM, inline="m3")
+m3B = input.float(0, "bawah", minval=0, step=0.1, group=gM, inline="m3")
+manD = input.int(3, "Kira berapa hari ke belakang", minval=1, maxval=30, group=gM)
+colMan = input.color(#4dd0e1, "Warna zone manual", group=gM)
+
+gZ = "Zone auto"
+runAuto = input.bool(false, "Tunjuk zone auto (Swing, FVG, Fibo)", group=gZ, tooltip="Ditutup supaya chart tidak serabut dan skrip lebih ringan.")
 useSw   = input.bool(true, "Zone Swing", group=gZ, inline="a")
 colSw   = input.color(#ffb52e, "", group=gZ, inline="a")
 useFv   = input.bool(true, "Zone FVG", group=gZ, inline="b")
@@ -31,8 +68,8 @@ colRes  = input.color(#F23645, "Resistance", group=gS, inline="s")
 gC = "Confirmation"
 minSc   = input.int(1, "Markah minimum untuk confirm (1 = satu zone pun boleh)", minval=1, maxval=3, group=gC)
 useTr   = input.bool(true, "Ikut trend H1 sahaja", group=gC, tooltip="Tanpa trend, tanda lebih kerap tetapi lebih lemah dalam ujian.")
-colBuy  = input.color(#c8ff3d, "Candle BUY confirm", group=gC)
-colSell = input.color(#ff4fd8, "Candle SELL confirm", group=gC)
+colBuy  = input.color(#c8ff3d, "Candle BUY", group=gC)
+colSell = input.color(#ff4fd8, "Candle SELL", group=gC)
 colWait = input.color(#ffffff, "Candle dalam zone (tunggu)", group=gC)
 useM1   = input.bool(true, "Tanda awal pada chart M1", group=gC)
 
@@ -129,7 +166,7 @@ engine() =>
     int   wait = 0
     p = bar_index - 1
     emaPrev = ema
-    if p >= 0
+    if p >= 0 and runAuto and timeframe.period == "5"   // chart lain: tiada kiraan zone, supaya tidak melebihi had masa TradingView
         o1 = open[1]
         h1 = high[1]
         l1 = low[1]
@@ -361,11 +398,13 @@ engine() =>
     trend = na(ema) ? 0 : close[1] > ema ? 1 : -1
     [gD, gSc, gN, gF, gT, gU, xD, wait, trend, tD, tE, tSL, tTP, tR, tHalf, lastRes, array.copy(stN), array.copy(stW), array.copy(stP), array.copy(zK), array.copy(zD), array.copy(zN), array.copy(zF), array.copy(zT), array.copy(zU), array.copy(zS), array.copy(zI), array.copy(zB), p]
 
-// Enjin hanya guna data candle yang sudah tutup ([1]) dan harga buka, jadi lookahead_on di sini tidak melihat masa depan.
-[gD, gSc, gN, gF, gT, gU, xD, wait, trend, tD, tE, tSL, tTP, tR, tHalf, lastRes, stN, stW, stP, zK, zD, zN, zF, zT, zU, zS, zI, zB, eP] = request.security(syminfo.tickerid, "5", engine(), lookahead=barmerge.lookahead_on)
-
 isM5 = timeframe.period == "5"
 isM1 = timeframe.period == "1"
+// Chart M5 dan M1 minta data M5 (6000 candle terakhir). Chart lain guna timeframe sendiri dan enjin tidak berjalan.
+tfE  = runAuto and (isM5 or isM1) ? "5" : timeframe.period
+// Enjin hanya guna data candle yang sudah tutup ([1]) dan harga buka, jadi lookahead_on di sini tidak melihat masa depan.
+[gD, gSc, gN, gF, gT, gU, xD, wait, trend, tD, tE, tSL, tTP, tR, tHalf, lastRes, stN, stW, stP, zK, zD, zN, zF, zT, zU, zS, zI, zB, eP] = request.security(syminfo.tickerid, tfE, engine(), lookahead=barmerge.lookahead_on, calc_bars_count=6000)
+
 newM5 = ta.change(time("5")) != 0
 sig  = (isM5 or (isM1 and newM5)) ? gD : 0
 brk  = (isM5 or (isM1 and newM5)) ? xD : 0
@@ -376,7 +415,7 @@ var int[] idC = array.new_int()   // zone sudah confirm pada M1
 int m1Sig = 0
 int m1Sc = 0
 int m1Wait = 0
-if isM1 and useM1 and bar_index > 10 and not na(eP) and array.size(zK) > 0
+if runAuto and isM1 and useM1 and bar_index > 10 and not na(eP) and array.size(zK) > 0
     mxH = math.max(high[2], high[3], high[4], high[5], high[6], high[7])
     mnL = math.min(low[2], low[3], low[4], low[5], low[6], low[7])
     for i = 0 to array.size(zK) - 1
@@ -400,9 +439,353 @@ if isM1 and useM1 and bar_index > 10 and not na(eP) and array.size(zK) > 0
     if array.size(idC) > 200
         array.shift(idC)
 
+// ============================ ZONE MANUAL =================================
+// Candle H1 terakhir yang sudah tutup, untuk breakout.
+[hO, hH, hL, hC] = request.security(syminfo.tickerid, "60", [open[1], high[1], low[1], close[1]], lookahead=barmerge.lookahead_on)
+newH1 = ta.change(time("60")) != 0 and timeframe.isintraday and timeframe.in_seconds() <= 3600
+manHi = math.max(high[2], high[3], high[4], high[5], high[6], high[7])
+manLo = math.min(low[2], low[3], low[4], low[5], low[6], low[7])
+manOn = bar_index > 10 and time >= last_bar_time - manD * 86400000
+// Breakout: candle H1 yang baru tutup ikut arah breakout, badan lebih besar dari shadow, lebih separuh badan di luar tepi far (harga x arah).
+f_bo(int role, float far) =>
+    hc = hC * role
+    ho = hO * role
+    body = ho - hc
+    shU = hH - math.max(hO, hC)
+    shL = math.min(hO, hC) - hL
+    shadow = shM == "Setiap satu" ? math.max(shU, shL) : shU + shL
+    body > 0 and body > shadow and math.min(ho, far) - hc > 0.5 * body
+// Pulangkan: arah zone (1 BUY, -1 SELL), confirm, dalam zone, breakout, status. Status: 0 tunggu sentuh, 1 tunggu confirm, 2 sudah confirm.
+f_man(float a, float b) =>
+    var int role = 0
+    var int st = 0
+    int cf = 0
+    int wt = 0
+    int bk = 0
+    if a > 0 and b > 0 and manOn
+        top = math.max(a, b)
+        bot = math.min(a, b)
+        u = close[1] / 1500
+        if role == 0
+            role := close[1] > top ? 1 : close[1] < bot ? -1 : 0
+        else
+            near = role > 0 ? top : -bot
+            H = role > 0 ? high[1] : -low[1]
+            L = role > 0 ? low[1] : -high[1]
+            C = close[1] * role
+            if st == 0 and L <= near
+                st := useC ? 1 : 2
+                cf := useC ? 0 : role
+            if st == 1
+                if L <= near
+                    wt := role
+                if C > near and C > (role > 0 ? manHi : -manLo)
+                    cf := role
+                    st := 2
+                else if L > near and H >= near + 3 * u
+                    st := 0
+            else if st == 2 and L > near and H >= near + 3 * u
+                st := 0
+            // breakout H1: candle ikut arah breakout, badan lebih besar dari shadow, lebih separuh badan di luar zone (lihat f_bo)
+            if newH1
+                far = role > 0 ? bot : -top
+                if f_bo(role, far)
+                    role := -role
+                    st := 0
+                    bk := role
+    [role, cf, wt, bk, st]
+[r1, c1m, w1, b1m, s1] = f_man(m1A, m1B)
+[r2, c2m, w2, b2m, s2] = f_man(m2A, m2B)
+[r3, c3m, w3, b3m, s3] = f_man(m3A, m3B)
+small5 = isM5 or isM1
+manSig  = not small5 ? 0 : c1m != 0 ? c1m : c2m != 0 ? c2m : c3m
+manWait = not small5 ? 0 : w1 != 0 ? w1 : w2 != 0 ? w2 : w3
+f_manLab(int z, int cf, int bk) =>
+    if cf != 0 and small5
+        t = (isM1 ? "M1 " : "") + (cf > 0 ? "BUY" : "SELL") + (useC ? " C ✓" : "") + " zone " + str.tostring(z)
+        label.new(bar_index - 1, cf > 0 ? low[1] : high[1], t, style=cf > 0 ? label.style_label_up : label.style_label_down, color=cf > 0 ? colBuy : colSell, textcolor=#0d1016, size=size.small)
+        alert("Zone Jurnal " + syminfo.ticker + ": " + t + " (dalam ujian)", alert.freq_once_per_bar)
+    if bk != 0
+        t = "Pecah " + str.tostring(z) + (bk > 0 ? " → BUY" : " → SELL")
+        label.new(bar_index - 1, bk > 0 ? high[1] : low[1], t, style=bk > 0 ? label.style_label_down : label.style_label_up, color=#ff9f43, textcolor=#0d1016, size=size.tiny)
+        alert("Zone Jurnal " + syminfo.ticker + ": " + t, alert.freq_once_per_bar)
+f_manLab(1, c1m, b1m)
+f_manLab(2, c2m, b2m)
+f_manLab(3, c3m, b3m)
+f_manBox(int z, float a, float b, int role) =>
+    var box q = na
+    if barstate.islast and a > 0 and b > 0
+        box.delete(q)
+        q := box.new(bar_index - math.min(bar_index, 150), math.max(a, b), bar_index + 12, math.min(a, b), border_color=colMan, bgcolor=color.new(colMan, 82), text="Zone " + str.tostring(z) + (role > 0 ? " BUY" : role < 0 ? " SELL" : ""), text_color=colMan, text_size=size.small, text_halign=text.align_right, text_valign=text.align_bottom)
+f_manBox(1, m1A, m1B, r1)
+f_manBox(2, m2A, m2B, r2)
+f_manBox(3, m3A, m3B, r3)
+
+// ============================ PALANG SNR ==================================
+// High atau low dengan srLen candle setiap sisi. Semua nilai dari candle yang sudah tutup ([1]).
+f_sr(int len) =>
+    float ph = ta.pivothigh(high, len, len)
+    float pl = ta.pivotlow(low, len, len)
+    float a  = ta.atr(14)
+    [ph[1] + a[1] * 0.15, pl[1] - a[1] * 0.15, time[len + 1], high[len + 1], low[len + 1]]
+f_keep(line[] a, line x, int most) =>
+    array.push(a, x)
+    if array.size(a) > most
+        line.delete(array.shift(a))
+var line[] srA = array.new_line()
+var line[] srB = array.new_line()
+[srHi, srLo, srT, srU, srD] = f_sr(srLen)
+if srOn and bar_index > srLen * 2 + 1
+    x = bar_index - srLen - 1
+    if not na(srHi)
+        f_keep(srA, line.new(x - 1, srHi, x + 1, srHi, color=color.new(colRes, 10), width=3), 300)
+    if not na(srLo)
+        f_keep(srA, line.new(x - 1, srLo, x + 1, srLo, color=color.new(colSup, 10), width=3), 300)
+[hrHi, hrLo, hrT, hrU, hrD] = request.security(syminfo.tickerid, "60", f_sr(srLen), lookahead=barmerge.lookahead_on)
+small = timeframe.isintraday and timeframe.in_seconds() < 3600
+if srH1 and small and ta.change(time("60")) != 0 and not na(hrT)
+    if not na(hrHi)
+        f_keep(srB, line.new(hrT, hrHi, hrT + 3600000, hrHi, xloc=xloc.bar_time, color=colRes, width=5), 150)
+        label.new(hrT + 1800000, hrHi, "H1", xloc=xloc.bar_time, style=label.style_label_down, color=color.new(colRes, 100), textcolor=colRes, size=size.small)
+    if not na(hrLo)
+        f_keep(srB, line.new(hrT, hrLo, hrT + 3600000, hrLo, xloc=xloc.bar_time, color=colSup, width=5), 150)
+        label.new(hrT + 1800000, hrLo, "H1", xloc=xloc.bar_time, style=label.style_label_up, color=color.new(colSup, 100), textcolor=colSup, size=size.small)
+
+// ============================ ZONE PALANG H1 + M5 ========================
+// Bagi setiap jam yang sudah tutup: candle M5 yang buat high tertinggi dan low terendah. Dikira pada data M5.
+// Rekod keluar lewat satu jam, supaya candle selepas high atau low itu sempat disemak untuk engulfing.
+f_eng(int d) =>
+    B = (close[1] - open[1]) * d
+    P = (open[2] - close[2]) * d
+    tol = close[1] / 50000
+    ok = not ekOn or (d > 0 ? low[1] >= low[2] - tol : high[1] <= high[2] + tol)
+    B > 0 and P > 0 and B > P and (close[1] - open[2]) * d > 0 and ok
+f_ext() =>
+    var int   cT = na
+    var float aH = na
+    var float aL = na
+    var float bH = na
+    var float bL = na
+    var int   aE = 0      // 1 = ada engulfing
+    var int   bE = 0
+    var int   pT = na     // rekod jam sebelum
+    var float pAH = na
+    var float pAL = na
+    var float pBH = na
+    var float pBL = na
+    var int   pAE = 0
+    var int   pBE = 0
+    var bool  aJ = false  // candle tadi ialah candle paling tinggi / rendah
+    var bool  bJ = false
+    int   oT = na
+    float oAH = na
+    float oAL = na
+    float oBH = na
+    float oBL = na
+    int   oAE = 0
+    int   oBE = 0
+    if bar_index > 1
+        hr = math.floor(time[1] / 3600000)
+        eD = f_eng(-1)
+        eU = f_eng(1)
+        if na(cT) or hr != cT
+            pAE := aJ and eD ? 1 : pAE
+            pBE := bJ and eU ? 1 : pBE
+            cT := hr
+            aH := high[1]
+            aL := low[1]
+            bH := high[1]
+            bL := low[1]
+            aE := eD ? 1 : 0
+            bE := eU ? 1 : 0
+            aJ := true
+            bJ := true
+        else
+            if high[1] > aH
+                aH := high[1]
+                aL := low[1]
+                aE := eD ? 1 : 0
+                aJ := true
+            else
+                aE := aJ and eD ? 1 : aE
+                aJ := false
+            if low[1] < bL
+                bH := high[1]
+                bL := low[1]
+                bE := eU ? 1 : 0
+                bJ := true
+            else
+                bE := bJ and eU ? 1 : bE
+                bJ := false
+        if math.floor(time / 3600000) != hr
+            oT := pT
+            oAH := pAH
+            oAL := pAL
+            oBH := pBH
+            oBL := pBL
+            oAE := pAE
+            oBE := pBE
+            pT := cT
+            pAH := aH
+            pAL := aL
+            pBH := bH
+            pBL := bL
+            pAE := aE
+            pBE := bE
+    [oT, oAH, oAL, oBH, oBL, oAE, oBE]
+tfX = isM5 or isM1 ? "5" : timeframe.period
+[xT, xAH, xAL, xBH, xBL, xAE, xBE] = request.security(syminfo.tickerid, tfX, f_ext(), lookahead=barmerge.lookahead_on)
+var int[]   eT  = array.new_int()
+var float[] eAH = array.new_float()
+var float[] eAL = array.new_float()
+var float[] eBH = array.new_float()
+var float[] eBL = array.new_float()
+var int[]   pD = array.new_int()     // arah: 1 BUY, -1 SELL
+var float[] pU = array.new_float()   // zone H1 atas, bawah
+var float[] pL = array.new_float()
+var float[] qU = array.new_float()   // zone M5 atas, bawah (na = tiada engulfing, tiada entry)
+var float[] qL = array.new_float()
+var int[]   pT = array.new_int()     // masa candle H1
+var int[]   pS = array.new_int()     // -1 tunggu price keluar, 0 tunggu sentuh, 1 tunggu confirm, 2 sudah confirm
+var int[]   pB = array.new_int()     // berapa kali pecah
+var int     bo = 0                   // trend: arah breakout H1 terakhir
+var int lcT = 0                  // zone terakhir confirm: masa candle H1 dan arah
+var int lcD = 0
+int pSig = 0
+int pWait = 0
+int pBo = 0
+f_add(int d, float u1, float l1, float u5, float l5, int t) =>
+    array.push(pD, d)
+    array.push(pU, u1)
+    array.push(pL, l1)
+    array.push(qU, u5)
+    array.push(qL, l5)
+    array.push(pT, t)
+    array.push(pS, (d > 0 ? close[1] > u5 : close[1] < l5) ? 0 : -1)
+    array.push(pB, 0)
+f_del(int i) =>
+    array.remove(pD, i)
+    array.remove(pU, i)
+    array.remove(pL, i)
+    array.remove(qU, i)
+    array.remove(qL, i)
+    array.remove(pT, i)
+    array.remove(pS, i)
+    array.remove(pB, i)
+if pzOn and bar_index > 10 and timeframe.isintraday and timeframe.in_seconds() <= 3600
+    // a. candle yang baru tutup: sentuh dan confirm di zone M5
+    if small5 and array.size(pD) > 0
+        u3 = close[1] / 500
+        for i = 0 to array.size(pD) - 1
+            d = array.get(pD, i)
+            st = array.get(pS, i)
+            near = d > 0 ? array.get(qU, i) : -array.get(qL, i)
+            if st < 2
+                C = close[1] * d
+                L = d > 0 ? low[1] : -high[1]
+                H = d > 0 ? high[1] : -low[1]
+                if st == -1
+                    st := C > near ? 0 : -1
+                else
+                    if L <= near
+                        st := 1
+                    if st == 1 and not useC
+                        st := 2
+                        if not pzTr or bo == d
+                            pSig := d
+                            lcT := array.get(pT, i)
+                            lcD := d
+                    else if st == 1
+                        go = not pzTr or bo == d
+                        if go and L <= near and H >= (d > 0 ? array.get(qL, i) : -array.get(qU, i))
+                            pWait := d
+                        if C > near and C > (d > 0 ? manHi : -manLo)
+                            st := go ? 2 : 0
+                            pSig := go ? d : pSig
+                            lcT := go ? array.get(pT, i) : lcT
+                            lcD := go ? d : lcD
+                        else if L > near and H >= near + u3
+                            st := 0
+                array.set(pS, i, st)
+    if newH1
+        // b. breakout H1. Zone yang pecah kali kedua dibuang.
+        if array.size(pD) > 0
+            for i = array.size(pD) - 1 to 0
+                d = array.get(pD, i)
+                if f_bo(d, d > 0 ? array.get(pL, i) : -array.get(pU, i))
+                    pBo := -d
+                    if array.get(pB, i) >= 1
+                        f_del(i)
+                    else
+                        array.set(pD, i, -d)
+                        array.set(pS, i, 0)
+                        array.set(pB, i, 1)
+            bo := pBo != 0 ? pBo : bo
+        // c. palang H1 baru
+        if small5 and not na(xT)
+            array.push(eT, xT)
+            okA = not useE or xAE == 1
+            okB = not useE or xBE == 1
+            array.push(eAH, okA ? xAH : na)
+            array.push(eAL, okA ? xAL : na)
+            array.push(eBH, okB ? xBH : na)
+            array.push(eBL, okB ? xBL : na)
+            if array.size(eT) > 40
+                array.shift(eT)
+                array.shift(eAH)
+                array.shift(eAL)
+                array.shift(eBH)
+                array.shift(eBL)
+        int e = na(hrT) ? -1 : small5 ? array.indexof(eT, math.floor(hrT / 3600000)) : 0
+        if e >= 0
+            if not na(hrHi)
+                f_add(-1, hrU, hrD, small5 ? array.get(eAH, e) : hrU, small5 ? array.get(eAL, e) : hrD, hrT)
+            if not na(hrLo)
+                f_add(1, hrU, hrD, small5 ? array.get(eBH, e) : hrU, small5 ? array.get(eBL, e) : hrD, hrT)
+        if array.size(pD) > 30
+            f_del(0)
+if pBo != 0
+    t = pBo > 0 ? "Breakout H1 → BUY" : "Breakout H1 → SELL"
+    label.new(bar_index - 1, pBo > 0 ? high[1] : low[1], t, style=pBo > 0 ? label.style_label_down : label.style_label_up, color=#ff9f43, textcolor=#0d1016, size=size.tiny)
+    alert("Zone Jurnal " + syminfo.ticker + ": " + t + " (dalam ujian)", alert.freq_once_per_bar)
+if pSig != 0
+    t = (isM1 ? "M1 " : "") + (pSig > 0 ? "BUY" : "SELL") + (useC ? " C ✓" : " zone M5")
+    label.new(bar_index - 1, pSig > 0 ? low[1] : high[1], t, style=pSig > 0 ? label.style_label_up : label.style_label_down, color=pSig > 0 ? colBuy : colSell, textcolor=#0d1016, size=size.small)
+    alert("Zone Jurnal " + syminfo.ticker + ": " + t + (useC ? " zone M5" : "") + " (dalam ujian)", alert.freq_once_per_bar)
+var box[] pBx = array.new_box()
+f_pBox(int i) =>
+    d = array.get(pD, i)
+    used = array.get(pS, i) == 2
+    dim = pzTr and bo != d
+    nm = d > 0 ? " BUY" : " SELL"
+    eR = time + 12 * timeframe.in_seconds() * 1000
+    array.push(pBx, box.new(array.get(pT, i), array.get(pU, i), eR, array.get(pL, i), xloc=xloc.bar_time, border_color=color.new(colP1, dim ? 60 : 0), bgcolor=color.new(colP1, dim ? 94 : 85), text="H1" + nm, text_color=color.new(colP1, dim ? 40 : 0), text_size=size.small, text_halign=text.align_right, text_valign=d > 0 ? text.align_bottom : text.align_top))
+    if small5
+        array.push(pBx, box.new(array.get(pT, i), array.get(qU, i), eR, array.get(qL, i), xloc=xloc.bar_time, border_color=color.new(colP5, dim ? 60 : 0), bgcolor=color.new(colP5, dim ? 92 : 75), text="M5" + nm + (used ? " ✓" : ""), text_color=color.new(colP5, dim ? 40 : 0), text_size=size.small, text_halign=text.align_left, text_valign=text.align_center))
+if barstate.islast and pzOn
+    while array.size(pBx) > 0
+        box.delete(array.pop(pBx))
+    if array.size(pD) > 0
+        for side = -1 to 1
+            if side != 0
+                float[] dist = array.new_float()
+                int[] idx = array.new_int()
+                for i = 0 to array.size(pD) - 1
+                    if array.get(pD, i) == side and array.get(pS, i) != 2 and not na(array.get(qU, i))
+                        array.push(idx, i)
+                        array.push(dist, math.abs(close - (side > 0 ? array.get(pU, i) : array.get(pL, i))))
+                m = math.min(pzN, array.size(idx))
+                if m > 0
+                    ord = array.sort_indices(dist)
+                    for q = 0 to m - 1
+                        f_pBox(array.get(idx, array.get(ord, q)))
+        for i = 0 to array.size(pD) - 1
+            if array.get(pS, i) == 2 and array.get(pT, i) == lcT and array.get(pD, i) == lcD
+                f_pBox(i)
+
 // ============================ WARNA CANDLE ================================
-cSig  = sig != 0 ? sig : m1Sig
-cWait = isM5 ? wait : m1Wait
+cSig  = pSig != 0 ? pSig : manSig != 0 ? manSig : sig != 0 ? sig : m1Sig
+cWait = pWait != 0 ? pWait : manWait != 0 ? manWait : isM5 ? wait : m1Wait
 barcolor(cSig > 0 ? colBuy : cSig < 0 ? colSell : cWait != 0 ? colWait : na, offset=-1, title="Confirm")
 
 // ============================ LABEL =======================================
@@ -415,36 +798,6 @@ else if m1Sig != 0
 if brk != 0
     label.new(bar_index - 1, brk > 0 ? low[1] : high[1], "X", style=brk > 0 ? label.style_label_up : label.style_label_down, color=color.new(#ff8a80, 20), textcolor=#0d1016, size=size.tiny)
 
-// ============================ PALANG SNR ==================================
-// High atau low dengan srLen candle setiap sisi. Semua nilai dari candle yang sudah tutup ([1]).
-f_sr(int len) =>
-    float ph = ta.pivothigh(high, len, len)
-    float pl = ta.pivotlow(low, len, len)
-    float a  = ta.atr(14)
-    [ph[1] + a[1] * 0.15, pl[1] - a[1] * 0.15, time[len + 1]]
-f_keep(line[] a, line x, int most) =>
-    array.push(a, x)
-    if array.size(a) > most
-        line.delete(array.shift(a))
-var line[] srA = array.new_line()
-var line[] srB = array.new_line()
-[srHi, srLo, srT] = f_sr(srLen)
-if srOn and bar_index > srLen * 2 + 1
-    x = bar_index - srLen - 1
-    if not na(srHi)
-        f_keep(srA, line.new(x - 1, srHi, x + 1, srHi, color=color.new(colRes, 10), width=3), 300)
-    if not na(srLo)
-        f_keep(srA, line.new(x - 1, srLo, x + 1, srLo, color=color.new(colSup, 10), width=3), 300)
-[hrHi, hrLo, hrT] = request.security(syminfo.tickerid, "60", f_sr(srLen), lookahead=barmerge.lookahead_on)
-small = timeframe.isintraday and timeframe.in_seconds() < 3600
-if srH1 and small and ta.change(time("60")) != 0 and not na(hrT)
-    if not na(hrHi)
-        f_keep(srB, line.new(hrT, hrHi, hrT + 3600000, hrHi, xloc=xloc.bar_time, color=colRes, width=5), 150)
-        label.new(hrT + 1800000, hrHi, "H1", xloc=xloc.bar_time, style=label.style_label_down, color=color.new(colRes, 100), textcolor=colRes, size=size.small)
-    if not na(hrLo)
-        f_keep(srB, line.new(hrT, hrLo, hrT + 3600000, hrLo, xloc=xloc.bar_time, color=colSup, width=5), 150)
-        label.new(hrT + 1800000, hrLo, "H1", xloc=xloc.bar_time, style=label.style_label_up, color=color.new(colSup, 100), textcolor=colSup, size=size.small)
-
 // ============================ KOTAK ZONE DAN GARIS TRADE ==================
 var box[] bx = array.new_box()
 var line[] ln = array.new_line()
@@ -452,7 +805,7 @@ var label[] lb = array.new_label()
 f_line(float y, color c, string t) =>
     array.push(ln, line.new(bar_index, y, bar_index + 12, y, color=c, width=2))
     array.push(lb, label.new(bar_index + 12, y, t, style=label.style_label_left, color=color.new(c, 100), textcolor=c, size=size.small))
-if barstate.islast and (isM5 or isM1)
+if barstate.islast and runAuto and (isM5 or isM1)
     while array.size(bx) > 0
         box.delete(array.pop(bx))
     while array.size(ln) > 0
@@ -489,17 +842,19 @@ if barstate.islast and (isM5 or isM1)
         f_line(tSL * tD, #ef5350, "SL " + str.tostring(tSL * tD, "0.00"))
 
 // ============================ PANEL =======================================
-var table tb = table.new(position.top_right, 4, 10, bgcolor=color.new(#1a1f2b, 5), border_width=0, frame_color=#343b4c, frame_width=1)
+var table tb = table.new(position.top_right, 4, 15, bgcolor=color.new(#1a1f2b, 5), border_width=0, frame_color=#343b4c, frame_width=1)
 f_cell(int c, int r, string t, color k) =>
     table.cell(tb, c, r, t, text_color=k, text_size=size.small, text_halign=c == 0 ? text.align_left : text.align_right)
-if showTb and barstate.islast
+f_manRow(int z, float a, float b, int role, int st) =>
+    if a > 0 and b > 0
+        f_cell(0, 9 + z, "Zone " + str.tostring(z) + (role > 0 ? " BUY" : role < 0 ? " SELL" : ""), colMan)
+        f_cell(3, 9 + z, role == 0 ? "price dalam zone" : st == 0 ? "tunggu sentuh" : st == 1 ? "tunggu confirm" : useC ? "confirm ✓" : "sudah sentuh", st == 2 ? (role > 0 ? colBuy : colSell) : #e6e9ef)
+if showTb and (isM5 or isM1) and barstate.islast
     g = #b4bbc8
     w = #e6e9ef
     f_cell(0, 0, "Zone Jurnal", w)
     f_cell(3, 0, "DALAM UJIAN", #e0a93b)
-    if not (isM5 or isM1)
-        f_cell(0, 1, "Zone: tukar ke M5 atau M1", #ff8a80)
-    else
+    if runAuto
         f_cell(0, 1, "Trend H1", g)
         f_cell(3, 1, trend > 0 ? "Naik" : trend < 0 ? "Turun" : "-", trend > 0 ? #26a69a : #ef5350)
         f_cell(0, 2, "Trade ujian", g)
@@ -520,6 +875,12 @@ if showTb and barstate.islast
             f_cell(2, 5 + s, nT > 0 ? str.tostring(100.0 * array.get(stW, s) / nT, "0") + "%" : "-", w)
             pp = array.get(stP, s)
             f_cell(3, 5 + s, nT > 0 ? str.tostring(pp, "0") : "-", pp >= 0 ? #26a69a : #ef5350)
+    if pzOn
+        f_cell(0, 13, "Trend (breakout H1)", g)
+        f_cell(3, 13, bo > 0 ? "BUY" : bo < 0 ? "SELL" : "belum ada", bo > 0 ? #26a69a : bo < 0 ? #ef5350 : w)
+    f_manRow(1, m1A, m1B, r1, s1)
+    f_manRow(2, m2A, m2B, r2, s2)
+    f_manRow(3, m3A, m3B, r3, s3)
 
 plot(sig, "sig", display=display.none)
 plot(gSc, "skor", display=display.none)

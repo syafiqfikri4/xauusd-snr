@@ -59,8 +59,10 @@
     const res = SnR.run(bars, L.tf, htf, Object.assign({}, A.engSettings(), { mode: L.mode }));
     return { tf: L.tf, bars, res, lastT: bars[bars.length - 1].t, list: sigList(res, L.tf) };
   }
+  // v41: the three old SnR modes only run when one is switched on in the demo settings (or SnR Gold is shown)
+  const laneOn = (L) => !!(window.Demo && Demo.state && Demo.state.set[L.key]), anyLane = () => LANES.some(laneOn);
   async function refresh() {
-    if (refreshing || A.replay || A.demo) return;
+    if (refreshing || A.replay || A.demo || (!anyLane() && !A.S.snrOn)) return;
     refreshing = true;
     try {
       const t = now();
@@ -76,7 +78,7 @@
   function entries() {
     const out = [];
     for (const L of LANES) {
-      const c = cache[L.mode]; if (!c) continue;
+      const c = cache[L.mode]; if (!c || !laneOn(L)) continue;
       const B = c.bars, sec = TF[L.tf];
       const st = window.AI && AI.study, confirm = st && st.adopted === 'confirm' && st.tf === L.tf && st.mode === L.mode;
       const onChart = A.S.tf === L.tf && A.S.mode === L.mode && A.res;
@@ -176,7 +178,7 @@
   }
 
   async function learn(why) {
-    if (learning || A.replay || A.demo) return O.test;
+    if (learning || A.replay || A.demo || !anyLane()) return O.test;
     learning = true; msg = T('AI sedang belajar 3 mode…', 'AI is studying 3 modes…'); paint();
     try {
       const data = {};
@@ -249,8 +251,10 @@
     const perMode = by((c) => c.mode || 'Scalping');
     const groups = [].concat(by((c) => c.f && 'sesi ' + c.f.sess), by((c) => c.f && 'zone ' + c.f.zone), by((c) => c.f && 'Intraday ' + c.f.intra), by((c) => c.f && 'Swing ' + c.f.swing)).filter((g) => g.n >= 2 && g.usd < 0).sort((a, b) => a.usd - b.usd).slice(0, 3);
     const rep = { wk, at: now(), b0, b1, pct, pass: trades.length ? pct >= set.tWeek : null, tWeek: set.tWeek, tDay: set.tDay, dayPass: days.filter((x) => x >= set.tDay).length, days, n: trades.length, w: trades.length ? trades.filter((c) => c.usd > 0).length / trades.length : 0, perMode, worst: groups };
-    const test = await learn(T('laporan minggu', 'weekly report'));
-    if (test) rep.test = { added: test.added.map(ruleText), removed: test.removed.map(ruleText), realistic: test.realistic };
+    const zs = window.ZoneAI && set.lnF ? ZoneAI.learn() : null;
+    const test = anyLane() ? await learn(T('laporan minggu', 'weekly report')) : null;
+    if (zs) rep.test = { added: zs.added.map(ZoneAI.ruleText), removed: zs.removed.map(ZoneAI.ruleText), realistic: null };
+    if (test) rep.test = rep.test && !test.added.length ? rep.test : { added: test.added.map(ruleText), removed: test.removed.map(ruleText), realistic: test.realistic };
     O.reports[wk] = rep;
     const ks = Object.keys(O.reports).sort(); while (ks.length > 12) delete O.reports[ks.shift()];
     save();
@@ -262,7 +266,7 @@
     const Dm = window.Demo && Demo.state; if (!Dm || learning) return;
     const wk = dueWeek();
     if (!O.reports[wk] && Dm.born < weekStart(wk) + 5 * 86400 && now() > weekStart(wk) + 5 * 86400) { await makeReport(wk); return; }
-    if (!O.test && now() - (O.tried || 0) > 3600) { O.tried = now(); save(); await learn(T('kali pertama', 'first time')); }
+    if (anyLane() && !O.test && now() - (O.tried || 0) > 3600) { O.tried = now(); save(); await learn(T('kali pertama', 'first time')); }
   }
 
   // ---------- report UI (inside the demo window, tab "Report") ----------
@@ -282,8 +286,10 @@
         ${rep.perMode.length ? `<table class="aiT" style="margin-top:6px"><tr><th>Mode</th><th>Trade</th><th>Win</th><th>$</th></tr>${rep.perMode.map((m) => `<tr><td>${m.k}</td><td>${m.n}</td><td>${(m.w * 100).toFixed(0)}%</td><td class="${cl(m.usd)}">${m.usd.toFixed(2)}</td></tr>`).join('')}</table>` : ''}
         <p class="aiP"><b>${T('Kenapa', 'Why')}:</b> ${rep.worst.length ? rep.worst.map((g) => `${A.esc(g.k)} (${g.n} trade, ${g.usd.toFixed(2)}$)`).join(' · ') + ' ' + T('paling banyak rugi.', 'lost the most.') : rep.n ? T('Tiada kumpulan yang jelas rugi.', 'No group clearly lost.') : T('Tiada trade minggu ini.', 'No trades this week.')}</p>
         ${rep.test ? `<p class="aiP"><b>${T('Diuji dan diubah', 'Tested and changed')}:</b> ${rep.test.added.length ? rep.test.added.map(A.esc).join(' · ') : T('tiada perubahan kecil baru', 'no new small change')}${rep.test.removed.length ? ' · ' + T('dibuang', 'removed') + ': ' + rep.test.removed.map(A.esc).join(' · ') : ''}</p>` : ''}
-        <p class="aiP"><b>${T('Pelan minggu depan', 'Next week plan')}:</b> ${rep.pass ? T('Kekal cara sama, AI terus pantau.', 'Keep the same way, the AI keeps watching.') : T('Minggu gagal, jadi AI belajar semula dan guna penapis yang lulus ujian. Lot dan risiko tidak dinaikkan untuk kejar sasaran.', 'The week failed, so the AI learned again and uses the filters that passed its tests. Lot and risk are not raised to chase the target.')}</p></div>`;
+        <p class="aiP"><b>${T('Pelan minggu depan', 'Next week plan')}:</b> ${rep.pass == null ? T('Tiada trade, jadi tiada apa untuk diubah. AI terus pantau.', 'No trades, so nothing to change. The AI keeps watching.') : rep.pass ? T('Kekal cara sama, AI terus pantau.', 'Keep the same way, the AI keeps watching.') : T('Minggu gagal, jadi AI belajar semula dan guna penapis yang lulus ujian. Lot dan risiko tidak dinaikkan untuk kejar sasaran.', 'The week failed, so the AI learned again and uses the filters that passed its tests. Lot and risk are not raised to chase the target.')}</p></div>`;
     } else h += `<div class="aiCard"><h3>${T('Laporan minggu', 'Week report')}</h3><p class="aiNote">${T('Laporan pertama keluar Sabtu 6 pagi selepas seminggu demo berjalan.', 'The first report comes on Saturday 6 AM after a week of demo trading.')}</p></div>`;
+    if (window.ZoneAI && set.lnF) h += ZoneAI.html();
+    if (anyLane()) {
     // changes the AI made itself
     h += `<div class="aiCard"><h3>${T('Perubahan kecil yang AI buat sendiri', 'Small changes the AI made itself')}</h3>` + (O.rules.length ? O.rules.map((r, i) => `<div class="dmRow"><span>${A.esc(ruleText(r))}<br><span class="aiNote">${T('Setup yang dilangkau', 'Skipped setups')} ${fmtR(r.sR || 0)} · ${T('lama', 'old')} ${fmtR(r.gTr)} · ${T('baru', 'unseen')} ${fmtR(r.gTe)} ${T('lebih baik', 'better')}</span></span><button class="aiBtn" type="button" data-own-cancel="${i}">${T('Batal', 'Cancel')}</button></div>`).join('')
       : `<p class="aiNote">${T('Tiada lagi. AI hanya ubah bila lebih baik pada data lama DAN data baru.', 'None yet. The AI only changes something when it is better on old AND unseen data.')}</p>`) + '</div>';
@@ -301,6 +307,7 @@
         <p class="aiP">${T('Anggaran realistik', 'Realistic estimate')}: <b class="${cl(te.realistic || 0)}">${pctS(te.realistic)}</b> ${T('seminggu', 'per week')} (lot ${(te.lot || 0.01).toFixed(2)}, ${T('baki', 'balance')} $${(te.bal || 0).toFixed(0)}, ~${(te.perWeek || 0).toFixed(0)} trade ${T('seminggu', 'a week')}). ${T('Sasaran kekal', 'Target stays')} ${set.tWeek || 13}%.</p>
         <p class="aiNote">${T('AI tak pernah naikkan lot atau risiko untuk kejar sasaran. Lot cuma ikut baki awal bulan.', 'The AI never raises lot or risk to chase the target. Lot only follows the start-of-month balance.')}</p></div>`;
     }
+    }
     const past = Object.keys(O.reports).sort().reverse().slice(1, 5);
     if (past.length) h += `<div class="aiCard"><h3>${T('Minggu lepas', 'Past weeks')}</h3><table class="aiT">${past.map((k) => { const r = O.reports[k]; return `<tr><td>${k.slice(5)}</td><td class="${cl(r.pct)}">${pctS(r.pct)}</td><td>${r.pass ? T('LULUS', 'PASSED') : r.pass == null ? '-' : T('GAGAL', 'FAILED')}</td></tr>`; }).join('')}</table></div>`;
     h += `<div class="aiCardBtns"><button class="aiBtn pri" type="button" id="ownLearn" ${learning ? 'disabled' : ''}>${learning ? T('Sedang belajar…', 'Learning…') : T('Belajar sekarang', 'Learn now')}</button></div>`;
@@ -308,10 +315,11 @@
   }
   function bind(rerender) {
     painter = rerender;
+    if (window.ZoneAI) ZoneAI.bind(rerender);
     document.querySelectorAll('[data-own-cancel]').forEach((b) => { b.onclick = () => { const r = O.rules[+b.dataset.ownCancel]; if (!r) return; O.blocked.push(r.mode + ':' + r.k + ':' + r.v); O.rules = O.rules.filter((x) => x !== r); ciCache.clear(); save(); rerender(); A.redraw(); }; });
     document.querySelectorAll('[data-own-yes]').forEach((b) => { b.onclick = () => { const s = O.sugg[+b.dataset.ownYes]; if (!s) return; if (s.kind === 'exit') O.tpR[s.mode] = s.k; else if (window.Demo) { Demo.state.set.tWeek = s.v; Demo.save(); } O.sugg = O.sugg.filter((x) => x !== s); save(); rerender(); }; });
     document.querySelectorAll('[data-own-no]').forEach((b) => { b.onclick = () => { const s = O.sugg[+b.dataset.ownNo]; if (!s) return; O.blocked.push(s.id); O.sugg = O.sugg.filter((x) => x !== s); save(); rerender(); }; });
-    const L = document.getElementById('ownLearn'); if (L) L.onclick = () => { learn(T('diminta', 'asked')).then(rerender); rerender(); };
+    const L = document.getElementById('ownLearn'); if (L) L.onclick = () => { if (window.ZoneAI) ZoneAI.learn(); learn(T('diminta', 'asked')).then(rerender); rerender(); };
   }
   // one line for the demo card
   function cardLine() {
@@ -319,8 +327,9 @@
     const fresh = wk && O.seenRep !== wk;
     const parts = [];
     if (learning) parts.push(T('AI sedang belajar…', 'AI is learning…'));
-    parts.push(O.rules.length + ' ' + T('penapis AI', 'AI filters'));
-    if (O.sugg.length) parts.push(O.sugg.length + ' ' + T('cadangan tunggu kamu', 'suggestions wait for you'));
+    const z = window.ZoneAI && !anyLane() ? ZoneAI.state : null, nr = z ? z.rules.length : O.rules.length, ns = z ? (z.res && z.res.sug ? 1 : 0) : O.sugg.length;
+    parts.push(nr + ' ' + T('penapis AI', 'AI filters'));
+    if (z && ns) parts.push(ns + ' ' + T('cadangan tunggu kamu', 'suggestions wait for you')); else if (!z && O.sugg.length) parts.push(O.sugg.length + ' ' + T('cadangan tunggu kamu', 'suggestions wait for you'));
     return { text: parts.join(' · '), fresh, wk };
   }
 

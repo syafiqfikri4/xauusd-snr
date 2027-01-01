@@ -50,7 +50,7 @@ const sessOf = (t) => { const h = new Date((t + 8 * H) * 1000).getUTCHours(); re
 function run(B, o, live) {
   o = Object.assign({ tp: 30, after: false, news: true }, o || {});
   let hi = 0;
-  const Q = hours(B), zones = [], sigs = [], skips = [], cuts = [], act = [];
+  const Q = hours(B), zones = [], sigs = [], skips = [], cuts = [], act = [], bars = [];
   const n = B.length, lastEnd = n ? B[n - 1].t + 300 : 0;
   // an hour is closed when a later candle exists or its last M5 candle is in
   const closed = (k) => k < Q.length - 1 || (Q.length && lastEnd >= Q[k].t + H);
@@ -95,7 +95,7 @@ function run(B, o, live) {
     const i = hi - N;
     if (i >= N) for (const d of [-1, 1]) {
       if (!piv(i, d)) continue;
-      const s = Q[i]; let m = s.a;
+      const s = Q[i]; let m = s.a; bars.push({ t: s.t, d, y: d < 0 ? s.h : s.l });
       for (let y = s.a; y < s.b; y++) if (d < 0 ? B[y].h > B[m].h : B[y].l < B[m].l) m = y;
       const z = { d, t: s.t, hi: s.h, lo: s.l, h5: B[m].h, l5: B[m].l, t5: B[m].t, brk: 0, arm: false, cnt: 0, used: 0, known: b.t + 300 };
       for (let y = m + 1; y <= q; y++) if (!z.arm) { if (z.cnt === 0 && B[y].c * d > near(z)) z.arm = true; } else if ((d > 0 ? B[y].l : -B[y].h) <= near(z)) { z.cnt++; z.arm = false; z.used = B[y].t; }
@@ -107,7 +107,7 @@ function run(B, o, live) {
     const hit = zones.filter((z) => z.arm && z.cnt === 0 && (z.d > 0 ? live.l : -live.h) <= near(z)).sort((x, y) => near(y) - near(x));
     for (const z of hit) touch(z, live, n);
   }
-  return { sigs, skips, cuts, zones, act, n, hours: Q.length, last: lastEnd };
+  return { sigs, skips, cuts, bars, zones, act, n, hours: Q.length, last: lastEnd };
 }
 // fresh zones (never touched again), same-direction overlaps merged into one, nearest to the price first
 function fresh(R, px, max, after) {
@@ -146,7 +146,7 @@ const $ = (id) => document.getElementById(id), A = () => window.APP;
 const HIST = 5000, KEEP = 8000, COL = { h1: '#a78bfa', m5: '#f5d142', buy: '#26a69a', sell: '#ef5350', cut: '#ff6b6b', ok: '#4cc9b0', off: '#7d7a72' };
 const T = (ms, en) => (window.AI && AI.t ? AI.t(ms, en) : en);
 const LS = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full */ } } };
-const DEF = { on: true, nShow: 5, tp: 30, news: true, after: false, marks: true, alerts: true };
+const DEF = { on: true, nShow: 5, tp: 30, news: true, after: false, bars: true, marks: true, alerts: true };
 let O = Object.assign({}, DEF, LS.get('snr.zf', {}));
 const save = () => LS.set('snr.zf', O);
 let m5 = [], src = '', full = false, nextTry = 0, fetching = null, failed = '', R = null, runKey = '', told = null, used = [];
@@ -289,6 +289,17 @@ function draw(c) {
     ctx.fillStyle = 'rgba(160,160,170,0.13)'; ctx.fillRect(x0, 0, Math.max(3, x1 - x0), c.h);
     if (sec <= 900) { ctx.font = c.font(11, 600); ctx.fillStyle = '#c9c6bd'; ctx.fillText(w.name + ' · skip', Math.max(4, x0 + 4), c.h - 24); }
   }
+  // SnR bars (palang): the chart's own small bars, and thicker H1 bars on smaller timeframes
+  if (O.bars) {
+    const own = !A().S.snrOn && A().res ? A().res.srBars : [], x = (i) => { const b = c.bars[i]; return b ? X(b.t) : null; }, sp = (X(tl) - X(tl - 20 * sec)) / 20 || 6;
+    for (const b of own) { const m = x(b.i), y = Y(b.y); if (m == null || y == null || m < -20 || m > right + 20) continue; ctx.strokeStyle = c.rgba(b.up ? COL.buy : COL.sell, 0.9); ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(m - sp, y); ctx.lineTo(m + sp, y); ctx.stroke(); }
+    if (sec < 3600) for (const b of R.bars) {
+      const x0 = X(b.t), x1 = X(b.t + 3600), y0 = Y(b.y); if (b.t < t0 || x0 == null || x1 == null || y0 == null || x1 < 0 || x0 > right) continue;
+      const col = b.d > 0 ? COL.buy : COL.sell, y = y0 + (b.d > 0 ? 9 : -9);
+      ctx.strokeStyle = col; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(Math.max(x1, x0 + 8), y); ctx.stroke();
+      ctx.font = c.font(11, 700); ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.fillText('H1', (x0 + Math.max(x1, x0 + 8)) / 2, b.d > 0 ? y + 14 : y - 6); ctx.textAlign = 'left';
+    }
+  }
   // nearest fresh zones + zones of running setups
   const names = [];
   for (const q of fresh(R, px, O.nShow, O.after)) {
@@ -325,14 +336,14 @@ function draw(c) {
   }
 }
 // ---------- settings ----------
-const fill = (o) => { $('zf_nShow').value = o.nShow; $('zf_tp').value = String(o.tp); for (const k of ['news', 'after', 'marks', 'alerts']) $('zf_' + k).checked = !!o[k]; $('zf_snr').checked = !!A().S.snrOn; $('zf_zj').checked = !!(window.ZJ && ZJ.on); };
+const fill = (o) => { $('zf_nShow').value = o.nShow; $('zf_tp').value = String(o.tp); for (const k of ['bars', 'news', 'after', 'marks', 'alerts']) $('zf_' + k).checked = !!o[k]; $('zf_snr').checked = !!A().S.snrOn; $('zf_zj').checked = !!(window.ZJ && ZJ.on); };
 $('zfOpen').addEventListener('click', () => { fill(O); if (!$('zfDlg').open) $('zfDlg').showModal(); });
 $('zfEye').addEventListener('click', () => { O.on = !O.on; save(); A().refresh(); });
 $('zfCancel').addEventListener('click', () => $('zfDlg').close());
 $('zfDefaults').addEventListener('click', () => fill(DEF));
 $('zfForm').addEventListener('submit', (e) => {
   e.preventDefault();
-  for (const k of ['news', 'after', 'marks', 'alerts']) O[k] = $('zf_' + k).checked;
+  for (const k of ['bars', 'news', 'after', 'marks', 'alerts']) O[k] = $('zf_' + k).checked;
   O.nShow = Math.max(1, Math.min(20, Math.round(+$('zf_nShow').value) || 5)); O.tp = +$('zf_tp').value || 30;
   save(); told = null; $('zfDlg').close();
   if ($('zf_snr').checked !== !!A().S.snrOn) $('snrEye').click();

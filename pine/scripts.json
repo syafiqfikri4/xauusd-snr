@@ -2,6 +2,14 @@
   "updated": "2027-01-01",
   "scripts": [
     {
+      "id": "zonejurnal21",
+      "name": "Zone Jurnal v2.1 (testing)",
+      "file": "Zone_Jurnal_v2_1.pine",
+      "date": "2027-01-01",
+      "tag": "Testing",
+      "note": "Same entries as v2.0. Shows every SnR zone, touched or not; a zone stops at the H1 candle that broke it. No entry, +pips or cut loss labels on H1 and above (a setting brings them back). Not proven profitable."
+    },
+    {
       "id": "zonejurnal2",
       "name": "Zone Jurnal v2.0 (testing)",
       "file": "Zone_Jurnal_v2_0.pine",

@@ -175,7 +175,7 @@ async function fetchM5(key, now, last) {
   } catch (e) { failed = e.message || String(e); nextTry = now + 60; }
 }
 // for the demo: the newest M5 candles are loaded and the engine has run on them
-async function ready() { if (A().replay) return; await feed(); compute(); }
+async function ready() { if (A().replay || idle()) return; await feed(); compute(); }
 // M5 confirms of the last 3 days, in the form demo.js trades: enter at the candle close, TP as far as SL
 const LANE = { mode: 'Zone Jurnal', tf: 'M5', max: 1, key: 'lnZ' };
 function entries() {
@@ -189,8 +189,11 @@ function entries() {
   return out;
 }
 // runs before the chart is drawn; cheap when no new M5 candle has closed
+// hidden and not traded by the demo: nothing to load or compute
+const idle = () => !O.on && !(window.Demo && Demo.state && Demo.state.set.lnZ);
 function compute() {
   const a = A(); if (!a) return;
+  if (idle()) { R = E = null; runKey = ''; paint = new Map(); card(); return; }
   feed();
   const tf = a.S.tf, view = a.view, lastV = view[view.length - 1];
   if (tf === 'M5' && full && !a.replay) mergeIn(closedOf(view).slice(-50));
@@ -299,6 +302,6 @@ function init() {
   });
 }
 init();
-window.ZJ = { run, early, compute, draw, tick: feed, ready, entries, color: (t) => paint.get(t) || null, get on() { return O.on; }, get state() { return { m5: m5.length, R, E, full, failed }; } };
+window.ZJ = { run, early, compute, draw, tick: () => (idle() ? null : feed()), ready, entries, color: (t) => paint.get(t) || null, get on() { return O.on; }, get state() { return { m5: m5.length, R, E, full, failed }; } };
 if (window.APP && window.APP.bars.length) window.APP.refresh();
 })();

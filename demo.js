@@ -21,8 +21,10 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full */ } },
   };
-  const DEF = { start: 100, lev: 500, spread: 3, lotMode: 'eom', lot: 0.01, maxLot: 1, riskPct: 5, auto: true, minGrade: 'B', maxOpen: 4, dayLoss: 10, maxStreak: 3, newsPause: true, spreadMax: 6, be: 30, aiSetups: true,
-    tDay: 5, tWeek: 13, tMonth: 50, lnS: true, lnI: true, lnW: true, lnZ: true, zMin: '1', v: 38 };
+  const DEF = { start: 100, lev: 500, spread: 3, lotMode: 'eom', lot: 0.01, maxLot: 1, riskPct: 5, auto: true, minGrade: 'B', maxOpen: 4, dayLoss: 10, maxStreak: 3, newsPause: true, spreadMax: 6, be: 30, aiSetups: false,
+    tDay: 5, tWeek: 13, tMonth: 50, lnS: false, lnI: false, lnW: false, lnZ: false, lnF: true, zMin: '1', v: 38 };
+  // average and worst cut loss (pips) of Zone Fresh in its 2025-26 test, for the exit in use
+  const zCut = () => { const i = window.ZF && window.ZoneCore ? ZoneCore.TPS.indexOf(ZF.opt.tp) : -1, v = i < 0 ? [] : (window.ZONE_HISTORY || []).map((r) => r[6 + i]).filter((x) => x < 0); return v.length ? [-v.reduce((a, b) => a + b, 0) / v.length, -Math.min(...v)] : [160, 410]; };
   const GR = { A: 3, B: 2, C: 1, Any: 0 };
 
   function blank(set) {
@@ -41,6 +43,8 @@
     D.bal = b; D.empty = false;
   }
   if (!(oldV >= 38)) { D.set.lotMode = 'eom'; D.set.maxLot = Math.max(1, D.set.maxLot); D.set.maxOpen = Math.max(4, D.set.maxOpen); D.set.v = 38; }
+  // v41: one setup only, Zone Fresh. The older modes are switched off, not deleted; balance, open trades and journal stay as they are
+  if (!(D.set.v >= 41)) { Object.assign(D.set, { lnS: false, lnI: false, lnW: false, lnZ: false, aiSetups: false, lnF: true, v: 41 }); D.notice = null; }
   const save = () => {
     const ks = Object.keys(D.seen);
     if (ks.length > 3000) { const cut = now() - 7 * 86400; for (const k of ks) { const t = +k.split(':').slice(-2, -1)[0]; if (!(t > cut)) delete D.seen[k]; } }
@@ -82,6 +86,7 @@
     const s = D.set, t = e.t;
     if (!s.auto) return T('Auto-trade dimatikan', 'Auto-trade is off');
     if (GR[e.grade || 'Any'] < GR[s.minGrade] && e.grade) return T('Gred ' + e.grade + ' bawah minimum ' + s.minGrade, 'Grade ' + e.grade + ' below minimum ' + s.minGrade);
+    if (e.why) return e.why;
     if (e.skip) return T('AI langkau setup ini', 'AI skips this setup');
     const day = todayClosed(t).reduce((a, c) => a + c.usd, 0);
     if (s.dayLoss > 0 && day <= -s.dayLoss) return T('Had rugi sehari dicapai', 'Daily loss limit reached');
@@ -116,11 +121,17 @@
       out.push(e);
     }
     // Zone Jurnal confirms on M5 (zone-jurnal.js), whatever chart is open
-    if (window.ZJ) for (const e of ZJ.entries()) {
+    if (window.ZJ && D.set.lnZ) for (const e of ZJ.entries()) {
       if (D.seen[e.key]) continue;
       if (e.t < D.born || e.t < D.lastT - 600) { D.seen[e.key] = 1; continue; }
       if (e.t > tNow) continue;
       if (D.set.lnZ && e.sc < +D.set.zMin) { D.seen[e.key] = 1; skip(e, T('Zone Jurnal ' + e.sc + '/3 bawah minimum ' + D.set.zMin + '/3', 'Zone Jurnal ' + e.sc + '/3 below minimum ' + D.set.zMin + '/3')); continue; }
+      out.push(e);
+    }
+    // Zone Fresh: first touch of a fresh M5 zone (zone-fresh.js), whatever chart is open
+    if (window.ZF && D.set.lnF) for (const e of ZF.entries()) {
+      if (D.seen[e.key]) continue;
+      if (e.t + 300 < D.born || e.t < D.lastT - 600) { D.seen[e.key] = 1; continue; }
       out.push(e);
     }
     for (const s of (window.Owner ? [] : A.res ? A.res.signals : [])) {
@@ -168,9 +179,9 @@
     }
     const en = fillIn(e.side, e.price), slPips = Math.abs(en - e.sl) / PIP, lot = lotFor(slPips);
     if (![en, e.sl, e.tp, slPips, lot].every(Number.isFinite) || slPips <= 0) { skip(e, T('Data setup rosak, dilangkau', 'Broken setup data, skipped')); return; }
-    const tr = { id: D.id++, side: e.side, lot, en, mid: e.price, sl: e.sl, tp: e.tp, sl0: e.sl, t: e.t, setup: e.setup, grade: e.grade, risk: e.risk, tf: e.tf, mode: e.mode || 'AI', f: e.f, slPips, be: false, noBe: e.noBe, mfe: 0, mae: 0 };
+    const tr = { id: D.id++, side: e.side, lot, en, mid: e.price, sl: e.sl, tp: e.tp, sl0: e.sl, t: e.t, setup: e.setup, grade: e.grade, risk: e.risk, tf: e.tf, mode: e.mode || 'AI', f: e.f, slPips, be: false, noBe: e.noBe, h1cut: e.h1cut, mfe: 0, mae: 0 };
     D.open.push(tr);
-    if (live && window.AI && AI.notify) AI.notify('Demo: ' + (e.side === 1 ? 'BUY' : 'SELL') + ' ' + lot.toFixed(2) + ' @ ' + A.fmt(en) + ' · SL ' + slPips.toFixed(0) + ' pips', 'demo-o-' + tr.id);
+    if (live && window.AI && AI.notify) AI.notify('Demo: ' + (e.side === 1 ? 'BUY' : 'SELL') + ' ' + lot.toFixed(2) + ' @ ' + A.fmt(en) + (e.h1cut ? ' · cut loss: ' + T('H1 tutup pecah ', 'H1 closes past ') + A.fmt(e.sl) : ' · SL ' + slPips.toFixed(0) + ' pips'), 'demo-o-' + tr.id);
   }
   function closeTrade(tr, mid, t, why) {
     const ex = fillOut(tr.side, mid), pips = pipsOf(tr, ex), usd = usdOf(tr, pips);
@@ -182,11 +193,17 @@
   // move one trade through a price range [lo, hi] at time t (SL first when both are touched: the cautious choice)
   function touch(tr, lo, hi, t) {
     const s = tr.side, fav = s === 1 ? hi : lo, adv = s === 1 ? lo : hi;
-    if ((adv - tr.sl) * s <= 0) { closeTrade(tr, tr.sl, t, tr.be ? 'BE' : 'SL'); return; }
+    if (!tr.h1cut && (adv - tr.sl) * s <= 0) { closeTrade(tr, tr.sl, t, tr.be ? 'BE' : 'SL'); return; }
     if ((fav - tr.tp) * s >= 0) { closeTrade(tr, tr.tp, t, 'TP'); return; }
     const p = (fav - tr.mid) * s / PIP;
     tr.mfe = Math.max(tr.mfe, p); tr.mae = Math.min(tr.mae, (adv - tr.mid) * s / PIP);
     if (D.set.be > 0 && !tr.be && !tr.noBe && p >= D.set.be) { tr.be = true; tr.sl = tr.en + s * spreadPx() / 2; }
+  }
+
+  // Zone Fresh cut loss: the close of the first H1 candle that breaks the zone, up to time t
+  function cutLoss(t) {
+    if (!window.ZF) return;
+    for (const tr of D.open.slice()) { if (!tr.h1cut) continue; const c = ZF.cutAt(tr.side, tr.sl, tr.t); if (c && c.t <= t) closeTrade(tr, c.c, c.t, 'Cut H1'); }
   }
 
   // margin call: equity under 50% of the margin in use closes the worst trade first (like a broker stop out)
@@ -207,6 +224,7 @@
     if (busy || A.replay || A.demo || !A.view.length) return;
     busy = true;
     try {
+      if (window.ZF) await ZF.ready();
       if (window.ZJ) await ZJ.ready();
       if (window.Owner) await Owner.refresh();
       const tNow = now(), gap = tNow - D.lastT;
@@ -216,12 +234,16 @@
         const from = Math.max(D.lastT, tNow - 48 * 3600), n = Math.min(3000, Math.ceil((tNow - from) / 60) + 5);
         let m1 = [];
         try { m1 = (await A.get('M1', n)).filter((b) => b.t + 60 > from); } catch (e) { m1 = []; }
-        let k = 0;
+        let k = 0; const wait = [];
         for (const b of m1) {
-          while (k < ents.length && ents[k].t <= b.t) openTrade(ents[k++], false);
+          cutLoss(b.t);
+          while (k < ents.length && ents[k].t <= b.t) { const e = ents[k++]; if (e.limit) wait.push(e); else openTrade(e, false); }
           for (const tr of D.open.slice()) if (tr.t <= b.t) touch(tr, b.l, b.h, b.t + 60);
+          // a zone touch fills in the minute that reaches the zone; that minute cannot also take the profit
+          for (const e of wait.slice()) if ((e.side === 1 ? b.l - e.price : e.price - b.h) <= 1e-6) { wait.splice(wait.indexOf(e), 1); openTrade(Object.assign({}, e, { t: b.t }), false); }
           if (D.open.length) stopOut(b.c, b.t + 60);
         }
+        for (const e of wait) openTrade(e, false);
         while (k < ents.length) openTrade(ents[k++], false);
         info = m1.length ? T('Kira semula ' + Math.round(gap / 60) + ' minit semasa app tertutup.', 'Replayed ' + Math.round(gap / 60) + ' min while the app was closed.') : '';
         if (D.lastT < tNow - 48 * 3600) info += ' ' + T('Lebih 48 jam tertutup: trade lama mungkin terlepas.', 'Closed over 48 h: older trades may be missed.');
@@ -229,6 +251,7 @@
         for (const e of ents) openTrade(e, live);
       }
       const p = lastPrice();
+      cutLoss(tNow);
       if (p != null) { for (const tr of D.open.slice()) touch(tr, p, p, tNow); stopOut(p, tNow); }
       D.lastT = tNow;
       save();
@@ -300,7 +323,7 @@
   .dmStop{border-color:rgba(239,83,80,.6)!important;color:var(--dnT)!important}
   .dmTg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
   .dmTg div{background:var(--well);border-radius:9px;padding:6px 7px;font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden}
-  .dmTg span{display:block}.dmTg b{font-size:14px;margin-right:3px}.dmTg i{font-style:normal}
+  .dmTg span{display:block}.dmTg b{font-size:13px;margin-right:2px}.dmTg i{font-style:normal;font-size:10px}
   .dmTg em{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.08);margin-top:4px;overflow:hidden}.dmTg u{display:block;height:100%;border-radius:2px}`;
   document.head.appendChild(css);
 
@@ -340,7 +363,7 @@
     return `<table class="aiT"><tr><th></th><th>Lot</th><th>Entry</th><th>Pips</th><th>P/L</th></tr>` + D.open.map((tr) => {
       const pp = p != null ? pipsOf(tr, fillOut(tr.side, p)) : 0, us = usdOf(tr, pp);
       return `<tr><td><span class="dmPill ${tr.side === 1 ? 'dmBuy' : 'dmSell'}">${tr.side === 1 ? 'BUY' : 'SELL'}</span></td><td>${tr.lot.toFixed(2)}</td><td>${A.fmt(tr.en)}</td><td class="${cls(pp)}" data-dmp="${tr.id}"><b>${sgn(pp)}</b></td><td class="${cls(us)}" data-dmu="${tr.id}">${money(us)}</td></tr>
-        <tr><td colspan="5" class="aiNote" style="text-align:left">SL ${A.fmt(tr.sl)}${tr.be ? ' (BE)' : ''} · TP ${A.fmt(tr.tp)} · ${tr.setup}${tr.grade ? ' · ' + tr.grade : ''} · ${hm(tr.t)}</td></tr>`;
+        <tr><td colspan="5" class="aiNote" style="text-align:left">${tr.h1cut ? T('Cut: H1 tutup pecah ', 'Cut: H1 closes past ') : 'SL '}${A.fmt(tr.sl)}${tr.be ? ' (BE)' : ''} · TP ${A.fmt(tr.tp)} · ${tr.setup}${tr.grade ? ' · ' + tr.grade : ''} · ${hm(tr.t)}</td></tr>`;
     }).join('') + '</table>';
   }
   // growth targets: day / week / month from the balance at the start of each period (Malaysia time)
@@ -424,7 +447,7 @@
       const all = stats(D.closed), wk = {};
       for (const c of D.closed) (wk[weekKey(c.tx)] = wk[weekKey(c.tx)] || []).push(c);
       const wks = Object.keys(wk).sort().reverse().slice(0, 8);
-      const bt = backtest(), dr = stats(D.closed.filter((c) => c.mode !== 'Zone Jurnal'));   // Zone Jurnal keeps its own record in its card
+      const bt = backtest(), dr = stats(D.closed.filter((c) => c.mode !== 'Zone Jurnal' && c.mode !== 'Zone Fresh'));   // Zone Jurnal keeps its own record in its card
       let cmp;
       if (!bt) cmp = T('Belum ada data backtest.', 'No backtest data yet.');
       else if (dr.n < 10) cmp = T(`Perlu sekurang-kurangnya 10 trade demo untuk banding (sekarang ${dr.n}).`, `Needs at least 10 demo trades to compare (now ${dr.n}).`);
@@ -437,10 +460,10 @@
         <div class="aiCard"><h3>${T('Equity', 'Equity')}</h3>${equitySvg()}</div>
         ${modeTable()}
         <div class="aiCard"><h3>${T('Ikut minggu (waktu Malaysia)', 'By week (Malaysia time)')}</h3>${wks.length ? `<table class="aiT"><tr><th>${T('Minggu', 'Week')}</th><th>Trade</th><th>Win</th><th>Pips</th><th>$</th></tr>` + wks.map((k) => { const x = stats(wk[k]); return `<tr><td>${k.slice(5)}</td><td>${x.n}</td><td>${(x.w * 100).toFixed(0)}%</td><td class="${cls(x.pips)}">${sgn(x.pips, 0)}</td><td class="${cls(x.usd)}">${money(x.usd)}</td></tr>`; }).join('') + '</table>' : `<p class="aiNote">-</p>`}</div>
-        <div class="aiCard"><h3>${T('Demo vs backtest', 'Demo vs backtest')}</h3><table class="aiT"><tr><th></th><th>Trade</th><th>Win</th><th>R/trade</th></tr>
+        ${s.lnS || s.lnI || s.lnW ? `<div class="aiCard"><h3>${T('Demo vs backtest', 'Demo vs backtest')}</h3><table class="aiT"><tr><th></th><th>Trade</th><th>Win</th><th>R/trade</th></tr>
           <tr><td>Demo (SnR)</td><td>${dr.n}</td><td>${(dr.w * 100).toFixed(0)}%</td><td class="${cls(dr.r)}">${sgn(dr.r, 2)}</td></tr>
           ${bt ? `<tr><td>Backtest (${A.S.tf})</td><td>${bt.n}</td><td>${(bt.w * 100).toFixed(0)}%</td><td class="${cls(bt.r)}">${sgn(bt.r, 2)}</td></tr>` : ''}</table><p class="aiP">${cmp}</p>
-          <p class="aiNote">${T('Backtest guna exit indicator (TP1 + spread). Demo guna TP1, SL dan breakeven dari setting demo.', 'The backtest uses the indicator exit (TP1 + spread). The demo uses TP1, SL and breakeven from the demo settings.')}</p></div>
+          <p class="aiNote">${T('Backtest guna exit indicator (TP1 + spread). Demo guna TP1, SL dan breakeven dari setting demo.', 'The backtest uses the indicator exit (TP1 + spread). The demo uses TP1, SL and breakeven from the demo settings.')}</p></div>` : ''}
         <div class="aiCardBtns"><button class="aiBtn pri" type="button" id="dmCsv">${T('Muat turun CSV', 'Download CSV')}</button><button class="aiBtn" type="button" id="dmCsvC">${T('Salin CSV', 'Copy CSV')}</button></div>`;
     }
     // settings
@@ -455,10 +478,11 @@
         ${sel('lotMode', T('Cara', 'Mode'), [['eom', T('0.01 / $100 awal bulan', '0.01 per $100 at month start')], ['fixed', T('Lot tetap', 'Fixed lot')], ['risk', T('% risiko', '% risk')]])}
         ${s.lotMode === 'fixed' ? num('lot', 0.01, T('Lot setiap trade', 'Lot per trade')) : s.lotMode === 'risk' ? num('riskPct', 0.5, T('Risiko setiap trade', 'Risk per trade'), '%') : `<div class="dmRow"><span>${T('Lot bulan ini', 'Lot this month')}</span><b>${lotNow().toFixed(2)}</b></div>`}
         ${num('maxLot', 0.01, T('Lot maksimum', 'Max lot'))}
-        <p class="aiNote">${riskAt != null ? (T(`Dengan lot ${lotNow().toFixed(2)}, SL biasa ~55 pips = rugi ~$${riskAt.toFixed(2)} setiap loss (${(riskAt / Math.max(1, D.bal) * 100).toFixed(1)}% baki).`, `With ${lotNow().toFixed(2)} lot, a usual ~55 pip SL = ~$${riskAt.toFixed(2)} per loss (${(riskAt / Math.max(1, D.bal) * 100).toFixed(1)}% of the balance).`) + (s.lotMode === 'eom' ? ' ' + T('Lot naik hanya bila baki akhir bulan naik. AI tak boleh ubah lot.', 'Lot only rises when the end-of-month balance rises. The AI cannot change the lot.') : '')) : T('Lot dikira dari baki dan jarak SL, minimum 0.01. Dengan modal kecil, risiko sebenar boleh lebih tinggi dari peratus ini.', 'Lot is worked out from the balance and SL distance, minimum 0.01. With a small balance the real risk can be higher than this percent.')}</p></div>
+        ${s.lnF ? `<p class="aiNote">${T(`Zone Fresh: cut loss tunggu H1 tutup. Ujian 2025-26 dengan lot ${lotNow().toFixed(2)}: purata cut ~$${(lotNow() * PPL * zCut()[0]).toFixed(0)}, paling teruk ~$${(lotNow() * PPL * zCut()[1]).toFixed(0)}. Satu cut boleh lepas had rugi sehari; had itu hanya menghalang entry baru hari tu.`, `Zone Fresh: the cut loss waits for the H1 close. 2025-26 test at ${lotNow().toFixed(2)} lot: average cut ~$${(lotNow() * PPL * zCut()[0]).toFixed(0)}, worst ~$${(lotNow() * PPL * zCut()[1]).toFixed(0)}. One cut can pass the daily loss limit; the limit only stops new entries that day.`)}</p>` : ''}
+        <p class="aiNote">${s.lnF && !(s.lnS || s.lnI || s.lnW || s.lnZ) && riskAt != null ? T('Lot naik hanya bila baki akhir bulan naik. AI tak boleh ubah lot.', 'Lot only rises when the end-of-month balance rises. The AI cannot change the lot.') : riskAt != null ? (T(`Dengan lot ${lotNow().toFixed(2)}, SL biasa ~55 pips = rugi ~$${riskAt.toFixed(2)} setiap loss (${(riskAt / Math.max(1, D.bal) * 100).toFixed(1)}% baki).`, `With ${lotNow().toFixed(2)} lot, a usual ~55 pip SL = ~$${riskAt.toFixed(2)} per loss (${(riskAt / Math.max(1, D.bal) * 100).toFixed(1)}% of the balance).`) + (s.lotMode === 'eom' ? ' ' + T('Lot naik hanya bila baki akhir bulan naik. AI tak boleh ubah lot.', 'Lot only rises when the end-of-month balance rises. The AI cannot change the lot.') : '')) : T('Lot dikira dari baki dan jarak SL, minimum 0.01. Dengan modal kecil, risiko sebenar boleh lebih tinggi dari peratus ini.', 'Lot is worked out from the balance and SL distance, minimum 0.01. With a small balance the real risk can be higher than this percent.')}</p></div>
       <div class="aiCard"><h3>${T('Sasaran', 'Targets')}</h3>${num('tDay', 1, T('Sehari', 'Per day'), '%')}${num('tWeek', 1, T('Seminggu', 'Per week'), '%')}${num('tMonth', 5, T('Sebulan', 'Per month'), '%')}
         <p class="aiNote">${T('Capai sasaran hari pun AI terus trade. Kalau hari tak capai, minggu mesti lulus. Minggu gagal: AI belajar semula.', 'The AI keeps trading after the day target. If a day misses, the week must pass. A failed week makes the AI learn again.')}</p></div>
-      <div class="aiCard"><h3>${T('Mode serentak', 'Modes at once')}</h3>${chk('lnS', 'Scalping M5 · max 2')}${chk('lnI', 'Intraday M15 · max 1')}${chk('lnW', 'Swing H1 · max 1')}${chk('lnZ', 'Zone Jurnal M5 · max 1')}${s.lnZ ? sel('zMin', T('Zone Jurnal: zone bertindih minimum', 'Zone Jurnal: minimum overlap'), [['1', '1/3'], ['2', '2/3'], ['3', '3/3']]) : ''}
+      <div class="aiCard"><h3>${T('Setup yang demo ikut', 'Setups the demo follows')}</h3>${chk('lnF', 'Zone Fresh')}<p class="aiNote">${T('Setup lama di bawah ditutup sejak v41. Boleh hidupkan balik bila-bila.', 'The older setups below are off since v41. You can switch them back on any time.')}</p>${chk('lnS', 'Scalping M5 · max 2')}${chk('lnI', 'Intraday M15 · max 1')}${chk('lnW', 'Swing H1 · max 1')}${chk('lnZ', 'Zone Jurnal M5 · max 1')}${s.lnZ ? sel('zMin', T('Zone Jurnal: zone bertindih minimum', 'Zone Jurnal: minimum overlap'), [['1', '1/3'], ['2', '2/3'], ['3', '3/3']]) : ''}
         <p class="aiNote">${T('Semua mode jalan di belakang, tak kira chart apa dibuka. Swing cuma jadi panduan arah sehingga baki $300.', 'All modes run in the background whatever chart is open. Swing only guides direction until the balance is $300.')}${s.lnZ ? ' ' + T('Zone Jurnal: TP sama jauh dengan SL, tiada breakeven (sama macam ujian). SL dia besar, jadi satu loss boleh capai had rugi sehari.', 'Zone Jurnal: TP as far as SL, no breakeven (same as in the test). Its SL is wide, so one loss can reach the daily loss limit.') : ''}</p></div>
       <div class="aiCard"><h3>${T('Bila nak trade', 'When to trade')}</h3>
         ${chk('auto', 'Auto-trade')}${sel('minGrade', T('Gred AI minimum', 'Minimum AI grade'), [['Any', T('Semua', 'Any')], ['C', 'C'], ['B', 'B'], ['A', 'A']])}
@@ -504,7 +528,7 @@
     const { ctx, X, Y, right, tag } = g, tf = A.S.tf;
     const p = lastPrice();
     const list = D.closed.slice(-60);
-    const short = (m) => ({ Scalping: 'Scalp', Intraday: 'Intra', Swing: 'Swing', 'Zone Jurnal': 'Zone' })[m] || 'Demo';
+    const short = (m) => ({ Scalping: 'Scalp', Intraday: 'Intra', Swing: 'Swing', 'Zone Jurnal': 'Zone', 'Zone Fresh': 'Demo' })[m] || 'Demo';
     ctx.save();
     for (const c of list) {
       const x0 = X(c.t), x1 = X(c.tx), y0 = Y(c.en), y1 = Y(c.ex);
